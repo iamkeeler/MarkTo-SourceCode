@@ -18,7 +18,7 @@ class MenuBarManager: ObservableObject {
     private let popoverViewModel = MainViewModel()
     private var statusItem: NSStatusItem?
     private var popoverWindow: NSWindow?
-    private var settingsWindow: NSWindow?
+    private lazy var settingsWindow = makeSettingsWindow()
     nonisolated(unsafe) private var globalClickMonitor: Any?
     nonisolated(unsafe) private var localClickMonitor: Any?
     
@@ -56,7 +56,7 @@ class MenuBarManager: ObservableObject {
         
         menu.addItem(NSMenuItem(title: "Show Main Window", action: #selector(showMainWindow), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Convert Markdown File...", action: #selector(chooseMarkdownFiles), keyEquivalent: "o"))
-        menu.addItem(NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit MarkTo", action: #selector(quitApp), keyEquivalent: "q"))
         
@@ -118,10 +118,7 @@ class MenuBarManager: ObservableObject {
         let contentView = ContentView(
             viewModel: popoverViewModel,
             isMenuBar: true,
-            onOpenSettings: { [weak self] in
-                self?.closeDropdownWindow()
-                self?.showSettings()
-            },
+            onOpenSettings: { [weak self] in self?.openSettings() },
             popoverArrowOffset: arrowOffset
         )
         .environmentObject(AppPreferences.shared)
@@ -179,14 +176,14 @@ class MenuBarManager: ObservableObject {
         
         // Find and show the main window
         for window in NSApplication.shared.windows {
-            if !(window is PopoverWindow) && window != settingsWindow && window.title == "MarkTo" {
+            if !(window is PopoverWindow) && window.title == "MarkTo" {
                 window.makeKeyAndOrderFront(self)
                 return
             }
         }
         
         // If no window exists, create one with navigation support
-        let contentView = ContentView()
+        let contentView = ContentView(onOpenSettings: { [weak self] in self?.openSettings() })
             .navigationTitle("MarkTo")
             .environmentObject(AppPreferences.shared)
         let hostingController = NSHostingController(rootView: contentView)
@@ -202,37 +199,32 @@ class MenuBarManager: ObservableObject {
         MarkdownFileExportCoordinator.shared.chooseMarkdownFiles()
     }
 
-    @objc private func showSettings() {
-        if settingsWindow == nil {
-            let settingsView = SettingsView()
-                .environmentObject(AppPreferences.shared)
-            let hostingController = NSHostingController(rootView: settingsView)
-            
-            settingsWindow = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 500, height: 600),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            
-            settingsWindow?.title = "Settings"
-            settingsWindow?.contentViewController = hostingController
-            settingsWindow?.isReleasedWhenClosed = false
-            settingsWindow?.minSize = NSSize(width: 500, height: 600)
-            settingsWindow?.center()
-            
-            // Apply subtle glass styling while keeping the titlebar functional
-            settingsWindow?.titlebarAppearsTransparent = false
-            settingsWindow?.backgroundColor = NSColor.windowBackgroundColor
-            settingsWindow?.isOpaque = true
-        }
-        
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    private func makeSettingsWindow() -> NSWindow {
+        let size = NSSize(width: 500, height: 600)
+        let settingsView = SettingsView()
+            .environmentObject(AppPreferences.shared)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Settings"
+        window.contentViewController = NSHostingController(rootView: settingsView)
+        window.isReleasedWhenClosed = false
+        window.minSize = size
+        window.backgroundColor = .windowBackgroundColor
+        window.center()
+        return window
     }
 
-    func openSettings() {
-        showSettings()
+    @objc func openSettings() {
+        closeDropdownWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        if settingsWindow.isMiniaturized {
+            settingsWindow.deminiaturize(nil)
+        }
+        settingsWindow.makeKeyAndOrderFront(nil)
     }
     
     @objc private func quitApp() {

@@ -19,10 +19,13 @@ struct MarkToApp: App {
                 .handlesExternalEvents(preferring: [], allowing: ["file://"])
         }
         .windowResizability(.contentSize)
-
-        Settings {
-            SettingsView()
-                .environmentObject(appSettings)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    menuBarManager.openSettings()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }

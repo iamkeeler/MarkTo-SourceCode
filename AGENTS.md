@@ -4,11 +4,11 @@ MarkTo is a native macOS 13+ utility for converting Markdown to RTF. It uses Swi
 
 ## Repository map
 
-- `MarkTo/MarkToApp.swift` defines the window and Settings scenes and handles Finder document opens.
+- `MarkTo/MarkToApp.swift` defines the editor scene and Settings command and handles Finder document opens.
 - `MarkTo/Services/MarkdownFileExportCoordinator.swift` owns the Finder, drop, and open-panel export flow. It serializes picker and status presentation and handles permission fallback.
 - `MarkTo/Models/MarkdownFileConverter.swift` prepares RTF and writes it to an authorized location. Preserve existing destinations, including concurrent sibling writes.
 - `MarkTo/Models/MarkdownParser.swift` handles block structure. `InlineProcessor`, `ListProcessor`, `TableProcessor`, and `BlockProcessor` own their respective syntax and formatting.
-- `MarkTo/ViewModels/MainViewModel.swift` owns editor text and clipboard conversion. `MenuBarManager` retains the menu-bar draft across popover dismissals. Main windows have their own drafts.
+- `MarkTo/ViewModels/MainViewModel.swift` owns editor text and clipboard conversion. Main windows have their own drafts. `MenuBarManager` retains the menu-bar draft across popover dismissals and owns the shared Settings window.
 - `MarkTo/Models/FormattingPreferences.swift` stores formatting settings and provides immutable snapshots for conversion.
 - `MarkToTests/` contains XCTest and XCUITest coverage. `docs/test_files/` contains manual fixtures. `scripts/run_test_suite.swift` is the standalone regression runner.
 

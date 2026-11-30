@@ -54,6 +54,26 @@ final class MarkToUITests: XCTestCase {
         let settingsWindow = app.windows["Settings"]
         let settingsAppeared = settingsWindow.waitForExistence(timeout: 3.0)
         XCTAssertTrue(settingsAppeared, "Settings should open from the main-window gear button")
+
+        let minimizeButton = settingsWindow.buttons[XCUIIdentifierMinimizeWindow]
+        XCTAssertTrue(minimizeButton.isHittable)
+        minimizeButton.click()
+        let minimized = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == FALSE"),
+            object: minimizeButton
+        )
+        wait(for: [minimized], timeout: 3)
+
+        app.typeKey(",", modifierFlags: .command)
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == TRUE"),
+            object: minimizeButton
+        )
+        wait(for: [restored], timeout: 3)
+        XCTAssertEqual(
+            app.windows.matching(identifier: "Settings").count, 1,
+            "The Settings shortcut should restore the window opened by the gear"
+        )
     }
 
     @MainActor

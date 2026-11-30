@@ -10,7 +10,7 @@ struct ContentView: View {
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
     var isMenuBar: Bool
-    var onOpenSettings: (() -> Void)?
+    private let onOpenSettings: () -> Void
     var popoverArrowOffset: CGFloat
 
     @State private var isHoveringSettings = false
@@ -19,7 +19,7 @@ struct ContentView: View {
     init(
         viewModel: MainViewModel? = nil,
         isMenuBar: Bool = false,
-        onOpenSettings: (() -> Void)? = nil,
+        onOpenSettings: @escaping () -> Void,
         popoverArrowOffset: CGFloat = 0
     ) {
         _viewModel = StateObject(wrappedValue: viewModel ?? MainViewModel())
@@ -100,13 +100,7 @@ struct ContentView: View {
     }
 
     private var settingsButton: some View {
-        Button {
-            if let onOpenSettings {
-                onOpenSettings()
-            } else {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
-        } label: {
+        Button(action: onOpenSettings) {
             Image(systemName: "gearshape")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -377,6 +371,6 @@ struct PopoverShape: Shape {
 
 #Preview {
     NavigationView {
-        ContentView()
+        ContentView(onOpenSettings: {})
     }
 }
