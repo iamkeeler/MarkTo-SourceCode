@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import Combine
 
 // MARK: - Theme Options
 enum AppTheme: String, CaseIterable, Identifiable {
@@ -56,46 +56,26 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
 // MARK: - Theme Manager
 @MainActor
-class ThemeManager: ObservableObject {
+final class ThemeManager: ObservableObject {
+    static let shared = ThemeManager()
+    static let preferenceKey = "selectedTheme"
+
     @Published var currentTheme: AppTheme {
         didSet {
-            saveTheme()
-            applyTheme()
+            userDefaults.set(currentTheme.rawValue, forKey: Self.preferenceKey)
+            applyAppearance()
         }
     }
-    
-    private let userDefaults = UserDefaults.standard
-    private let themeKey = "selectedTheme"
-    
-    init() {
-        // Load saved theme or default to system
-        if let savedTheme = userDefaults.string(forKey: themeKey),
-           let theme = AppTheme(rawValue: savedTheme) {
-            currentTheme = theme
-        } else {
-            currentTheme = .system
-        }
-        
-        // Apply theme on initialization
-        applyTheme()
+
+    private let userDefaults: UserDefaults
+
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+        currentTheme = userDefaults.string(forKey: Self.preferenceKey)
+            .flatMap(AppTheme.init(rawValue:)) ?? .system
     }
-    
-    private func saveTheme() {
-        userDefaults.set(currentTheme.rawValue, forKey: themeKey)
-    }
-    
-    private func applyTheme() {
-        // Apply to all windows
-        for window in NSApplication.shared.windows {
-            window.appearance = currentTheme.nsAppearance
-        }
-        
-        // Set application appearance
+
+    func applyAppearance() {
         NSApplication.shared.appearance = currentTheme.nsAppearance
-    }
-    
-    // Method to apply theme to a specific window
-    func applyTheme(to window: NSWindow) {
-        window.appearance = currentTheme.nsAppearance
     }
 }

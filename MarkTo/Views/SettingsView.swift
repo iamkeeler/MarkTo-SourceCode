@@ -1,10 +1,12 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct SettingsView: View {
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
-    @StateObject private var themeManager = ThemeManager()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var themeManager = ThemeManager.shared
     @EnvironmentObject private var appSettings: AppPreferences
     @State private var navigationPath = NavigationPath()
 
@@ -66,7 +68,7 @@ struct SettingsView: View {
                             Menu {
                                 ForEach(AppTheme.allCases) { theme in
                                     Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                             themeManager.currentTheme = theme
                                         }
                                     } label: {

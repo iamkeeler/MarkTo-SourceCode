@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import Combine
 import SwiftUI
 @testable import MarkTo
@@ -69,6 +70,42 @@ final class UIViewModelTests: XCTestCase {
         XCTAssertEqual(result, .completed)
         XCTAssertEqual(viewModel.markdownText, "# Draft in progress")
         XCTAssertEqual(viewModel.status, EditorStatus(message: "Created Release Notes.rtf", kind: .success))
+    }
+
+    func testSavedAppearanceAppliesToExistingAndNewWindows() throws {
+        let suiteName = "com.attachdesign.markto.theme-tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(AppTheme.dark.rawValue, forKey: ThemeManager.preferenceKey)
+
+        let app = NSApplication.shared
+        let previousAppearance = app.appearance
+        defer { app.appearance = previousAppearance }
+        app.appearance = NSAppearance(named: .aqua)
+
+        let existingWindow = NSWindow(
+            contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false
+        )
+        let themeManager = ThemeManager(userDefaults: defaults)
+        XCTAssertEqual(themeManager.currentTheme, .dark)
+        XCTAssertEqual(app.appearance?.name, .aqua)
+
+        themeManager.applyAppearance()
+        XCTAssertEqual(app.appearance?.name, .darkAqua)
+        XCTAssertEqual(existingWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+        let newWindow = NSWindow(
+            contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false
+        )
+        XCTAssertEqual(newWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+        themeManager.currentTheme = .light
+        XCTAssertEqual(newWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua)
+        XCTAssertEqual(defaults.string(forKey: ThemeManager.preferenceKey), AppTheme.light.rawValue)
+
+        themeManager.currentTheme = .system
+        XCTAssertNil(app.appearance)
+        XCTAssertEqual(defaults.string(forKey: ThemeManager.preferenceKey), AppTheme.system.rawValue)
     }
 
     // MARK: - FormattingViewModel UI State & Action Tests

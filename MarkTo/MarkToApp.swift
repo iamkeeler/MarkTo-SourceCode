@@ -29,6 +29,10 @@ struct MarkToApp: App {
 
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        ThemeManager.shared.applyAppearance()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Apply initial dock icon visibility
         AppPreferences.shared.applyDockIconVisibility()
