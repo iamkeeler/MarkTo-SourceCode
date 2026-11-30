@@ -30,8 +30,18 @@ final class MainViewModel: ObservableObject {
     @Published var isConverting: Bool = false
     @Published private(set) var status: EditorStatus?
 
+    private let formattingSnapshot: @MainActor () -> FormattingSnapshot
+    private let pasteboard: @MainActor () -> NSPasteboard
     private var conversionTask: Task<Void, Never>?
     private var statusClearTask: Task<Void, Never>?
+
+    init(
+        formattingSnapshot: @escaping @MainActor () -> FormattingSnapshot = { FormattingPreferences.shared.snapshot() },
+        pasteboard: @escaping @MainActor () -> NSPasteboard = { .general }
+    ) {
+        self.formattingSnapshot = formattingSnapshot
+        self.pasteboard = pasteboard
+    }
 
     // MARK: - Public Methods
 
@@ -45,9 +55,7 @@ final class MainViewModel: ObservableObject {
         clearStatus()
 
         let textToConvert = markdownText
-        let converter = MarkdownConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
+        let converter = MarkdownConverter(formatting: formattingSnapshot())
 
         conversionTask?.cancel()
         conversionTask = Task { [weak self] in
@@ -90,13 +98,12 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    @discardableResult
     private func copyToClipboard(_ attributedString: NSAttributedString) -> Bool {
-        let pasteboard = NSPasteboard.general
         guard let rtfData = try? attributedString.serializedRTF() else {
             return false
         }
 
+        let pasteboard = pasteboard()
         pasteboard.clearContents()
         let wroteRTF = pasteboard.setData(rtfData, forType: .rtf)
         let wrotePlainText = pasteboard.setString(attributedString.string, forType: .string)

@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import Combine
 @testable import MarkTo
 
 @MainActor
@@ -39,38 +40,49 @@ final class EndToEndPasteConversionTests: XCTestCase {
     Visit [Attach Design](https://attach.design) for more details.
     """
 
-    func testFullRTFConversionWorkflow() {
-        // 1. Perform conversion directly with MarkdownConverter to inspect the exact RTF.
-        let converter = MarkdownConverter()
-        let conversionResult = converter.convertToRTF(sampleMarkdown)
+    func testEditorConversionWritesRichAndPlainTextToPasteboard() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.setString("Previous clipboard contents", forType: .string))
 
-        guard case .success(let attributedString) = conversionResult else {
-            XCTFail("Conversion failed unexpectedly")
-            return
+        var pasteboardRequests = 0
+        let viewModel = MainViewModel(formattingSnapshot: { .defaults }) {
+            pasteboardRequests += 1
+            return pasteboard
         }
 
-        // 2. Verify RTF data can be generated.
-        guard let rtfData = try? attributedString.data(
-            from: NSRange(location: 0, length: attributedString.length),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
-        ) else {
-            XCTFail("Failed to serialize NSAttributedString to RTF data")
-            return
-        }
+        XCTAssertTrue(viewModel.markdownText.isEmpty)
+        viewModel.markdownText = sampleMarkdown
+        XCTAssertEqual(pasteboardRequests, 0)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Previous clipboard contents")
 
-        // 3. Simulate a destination app decoding the payload MarkTo writes.
-        guard let pastedAttributedString = try? NSAttributedString(
-                data: rtfData,
-                options: [.documentType: NSAttributedString.DocumentType.rtf],
-                documentAttributes: nil
-        ) else {
-            XCTFail("Destination app failed to read valid RTF from pasteboard")
-            return
+        let completed = XCTestExpectation(description: "Editor reported the conversion result")
+        let observation = viewModel.$status.compactMap { $0 }.prefix(1).sink { _ in
+            completed.fulfill()
         }
+        defer { observation.cancel() }
 
+        viewModel.convertToRTF()
+        let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(viewModel.status?.kind, .success)
+        XCTAssertFalse(viewModel.isConverting)
+        XCTAssertEqual(viewModel.markdownText, sampleMarkdown)
+        XCTAssertEqual(pasteboardRequests, 1)
+
+        let items = try XCTUnwrap(pasteboard.pasteboardItems)
+        XCTAssertEqual(items.count, 1)
+        let item = try XCTUnwrap(items.first)
+        let rtfData = try XCTUnwrap(item.data(forType: .rtf))
+        let pastedAttributedString = try NSAttributedString(
+            data: rtfData,
+            options: [.documentType: NSAttributedString.DocumentType.rtf],
+            documentAttributes: nil
+        )
         let pastedString = pastedAttributedString.string
+        XCTAssertEqual(item.string(forType: .string), pastedString)
 
-        // 4. Verify converted content.
+        // Verify the content a rich-text app receives.
         XCTAssertTrue(pastedString.contains("Project Plan"), "Header 1 text present")
         XCTAssertTrue(pastedString.contains("Overview"), "Header 2 text present")
         XCTAssertTrue(pastedString.contains("Action Items"), "Header 3 text present")
@@ -82,14 +94,14 @@ final class EndToEndPasteConversionTests: XCTestCase {
         XCTAssertTrue(pastedString.contains("Converter"), "Table rows present")
         XCTAssertTrue(pastedString.contains("struct MarkToRelease"), "Code block content present")
 
-        // 5. Verify rich text attributes throughout the pasted string.
+        // Verify that RTF preserves formatting across the pasteboard round trip.
         var hasBoldTrait = false
         var hasItalicTrait = false
         var hasLinkAttribute = false
         var hasCustomFontSize = false
 
         let fullRange = NSRange(location: 0, length: pastedAttributedString.length)
-        pastedAttributedString.enumerateAttributes(in: fullRange, options: []) { attrs, range, _ in
+        pastedAttributedString.enumerateAttributes(in: fullRange, options: []) { attrs, _, _ in
             if let font = attrs[.font] as? NSFont {
                 if font.fontDescriptor.symbolicTraits.contains(.bold) {
                     hasBoldTrait = true
