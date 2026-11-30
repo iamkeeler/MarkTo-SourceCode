@@ -111,7 +111,7 @@ The project uses SwiftUI, AppKit, Combine, and ServiceManagement. It has no thir
 
 ## Contribute
 
-Bug reports, fixes, tests, documentation, and UI improvements are welcome. Read the [contribution guide](docs/CONTRIBUTING.md) before opening a pull request.
+Bug reports, fixes, tests, documentation, and UI improvements are welcome. Read the [contribution guide](docs/CONTRIBUTING.md) before opening a pull request. Use the [design system](design.md) when changing the interface.
 
 - Developer: Gary Keeler
 - GitHub: [@iamkeeler](https://github.com/iamkeeler)

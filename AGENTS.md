@@ -14,6 +14,8 @@ MarkTo is a native macOS 13+ utility for converting Markdown to RTF. It uses Swi
 
 ## Implementation guidelines
 
+Use [the design system](design.md) for visual and interaction decisions. The specification identifies current behavior and known gaps.
+
 - Keep AppKit and SwiftUI window interactions on the main actor. Use immutable formatting snapshots and keep mutable parser state local to each conversion.
 - Keep parsing and file preparation separate from AppKit panels and editor state. Use explicit, user-selected file and clipboard actions. Retain source and destination security scopes only while accessing their URLs.
 - Reuse native controls, SF Symbols, and system colors. Use custom window or shape code for menu-bar positioning and its anchor. Preserve keyboard access and VoiceOver names for interactive controls.
