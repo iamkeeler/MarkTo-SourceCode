@@ -128,6 +128,14 @@ Examples:
 
 ## Testing
 
+Run the same unsigned checks used in GitHub Actions from the repository root:
+
+```bash
+bash scripts/check-macos.sh
+```
+
+See [AGENTS.md](../AGENTS.md#validation) for the validation outputs and interactive test prerequisites. Use the [manual fixtures](test_files/) for paste and document conversion.
+
 ### Manual Testing Checklist
 
 - [ ] App launches successfully

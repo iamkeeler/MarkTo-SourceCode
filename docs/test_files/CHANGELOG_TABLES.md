@@ -54,7 +54,7 @@ Complete rewrite of the table parsing and formatting system to properly handle m
 #### Test Files
 - `table_test.md`: Comprehensive test cases for manual testing
 - `TableConversionTests.swift`: Unit tests for automated testing
-- `test_tables.sh`: Manual testing script with instructions
+- [Table fixtures](table_test.md): Markdown samples for manual testing
 
 ### 🎨 Visual Examples
 
@@ -124,7 +124,7 @@ Jane │ 30  │ LA
 ---
 
 **Testing Instructions:**
-1. Run `./test_tables.sh` for manual testing guide
+1. Open the [table fixtures](table_test.md) in MarkTo or paste them into the editor
 2. Open `table_test.md` for comprehensive test cases
 3. Use `TableConversionTests.swift` for automated testing
 4. Launch MarkTo app and test with various table formats

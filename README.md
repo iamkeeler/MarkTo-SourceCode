@@ -11,7 +11,7 @@
   [![GitHub Release](https://img.shields.io/github/v/release/iamkeeler/MarkTo-SourceCode)](https://github.com/iamkeeler/MarkTo-SourceCode/releases/latest)
 </div>
 
-MarkTo converts Markdown into Rich Text Format (RTF). Copy the result into a rich-text app, or convert a Markdown file directly into an RTF file beside the original.
+MarkTo converts Markdown into Rich Text Format (RTF). Copy the result into a rich-text app, or export a Markdown file to RTF.
 
 MarkTo runs locally. It does not send your documents to a server or include analytics or telemetry.
 
@@ -25,7 +25,7 @@ MarkTo requires macOS 13 Ventura or later.
 ## What MarkTo does
 
 - Converts Markdown text to RTF and copies both rich text and plain text to the clipboard.
-- Converts `.md` and `.markdown` files into sibling `.rtf` files.
+- Exports `.md` and `.markdown` files to RTF beside the source or to a destination you choose.
 - Preserves existing exports by naming the next file `Document 2.rtf`, `Document 3.rtf`, and so on.
 - Works in a standard window or from the menu bar.
 - Formats headings, paragraphs, links, bare URLs, bold, italics, strikethrough, and inline code.
@@ -54,7 +54,7 @@ Use any of these methods:
 - Drop a Markdown file onto the MarkTo app or Dock icon.
 - Right-click the menu-bar icon and select **Convert Markdown File…**.
 
-MarkTo creates the RTF file in the same folder as the Markdown file. It never overwrites an existing export.
+MarkTo creates the RTF file beside the Markdown file when that folder is writable. If macOS requires a destination you authorize, MarkTo opens a Save dialog. Existing exports are preserved, and file conversion leaves any editor draft intact.
 
 ### Use the menu bar
 
@@ -68,7 +68,7 @@ Markdown conversion happens on your Mac. MarkTo contains no analytics or telemet
 MarkTo accesses only the data needed for the action you choose:
 
 - **Clipboard:** MarkTo does not read the clipboard when it opens. It writes converted rich text and plain text only after you select Convert.
-- **Markdown files:** MarkTo reads files that you open, select, or drop into the app. File conversion writes an RTF file beside the source document.
+- **Markdown files:** MarkTo reads files you open, select, or drop into the app. The RTF goes beside the source or to the destination you choose.
 - **Settings:** MarkTo stores app and formatting preferences in local macOS preferences.
 
 Links in Settings open their websites in your browser.
@@ -93,7 +93,7 @@ xcodebuild \
   build
 ```
 
-Build the sandboxed Mac App Store version:
+Archive the sandboxed Mac App Store version with your Apple Developer team configured in Xcode:
 
 ```bash
 xcodebuild \
@@ -101,8 +101,11 @@ xcodebuild \
   -scheme MarkTo-AppStore \
   -configuration AppStore \
   -destination "generic/platform=macOS" \
+  -archivePath scratch/MarkTo-AppStore.xcarchive \
   archive
 ```
+
+Run `bash scripts/check-macos.sh` for the standalone suite, native tests, and both unsigned distribution archives. See the [contribution guide](docs/CONTRIBUTING.md#testing) for interactive checks and the [App Store submission guide](docs/APP_STORE_SUBMISSION_GUIDE.md) for signing and upload.
 
 The project uses SwiftUI, AppKit, Combine, and ServiceManagement. It has no third-party runtime dependencies.
 

@@ -5,32 +5,30 @@
 ### 1. App Configuration & Metadata
 - ✅ **Bundle Identifier**: Updated to `com.attachdesign.markto`
 - ✅ **App Name**: Renamed from "MarkToRTF" to "MarkTo"
-- ✅ **Version**: Set to 1.0.1
+- ✅ **Version**: Managed in [Version.xcconfig](../MarkTo/Version.xcconfig)
 - ✅ **Copyright**: Added "© 2025 Attach Design"
 
 ### 2. Info.plist Compliance
 - ✅ **CFBundleIdentifier**: `com.attachdesign.markto`
 - ✅ **CFBundleName**: MarkTo
 - ✅ **CFBundleDisplayName**: MarkTo
-- ✅ **CFBundleVersion**: 1
-- ✅ **CFBundleShortVersionString**: 1.0.1
+- ✅ **CFBundleVersion and CFBundleShortVersionString**: Resolved when building the app
 - ✅ **LSMinimumSystemVersion**: 13.0
-- ✅ **LSUIElement**: true (menu bar app)
+- ✅ **LSUIElement**: false. The Dock icon preference controls the activation policy at runtime.
 - ✅ **NSHumanReadableCopyright**: © 2025 Attach Design
 - ✅ **ITSAppUsesNonExemptEncryption**: false
 - ✅ **NSPrivacyAccessedAPITypes**: Configured for UserDefaults usage
 
 ### 3. Document Type Support
 - ✅ **CFBundleDocumentTypes**: Configured for Markdown files
-- ✅ **Supported Extensions**: .md, .markdown, .text
-- ✅ **UTI**: public.markdown-text
-- ✅ **Document Role**: Editor
+- ✅ **Supported Extensions**: .md and .markdown
+- ✅ **Document Role**: Viewer
 
 ### 4. Entitlements Configuration
 - ✅ **App Sandbox**: Enabled (`com.apple.security.app-sandbox`)
 - ✅ **Hardened Runtime**: Configured for Release builds
-- ✅ **Network Client**: Enabled (`com.apple.security.network.client`)
-- ✅ **File Access**: User selected read-only files (`com.apple.security.files.user-selected.read-only`)
+- ✅ **Network**: Local conversion with Settings links opened in the default browser
+- ✅ **File Access**: User-selected read/write files (`com.apple.security.files.user-selected.read-write`)
 - ✅ **Development Entitlements**: Separate file for Debug builds
 - ✅ **App Store Entitlements**: `MarkTo-AppStore.entitlements` for distribution
 
@@ -38,7 +36,7 @@
 - ✅ **Privacy Policy**: Created comprehensive policy document
 - ✅ **Data Collection**: Minimal - only local user preferences
 - ✅ **Network Usage**: None - purely local processing
-- ✅ **Privacy Manifest**: Configured in Info.plist
+- ✅ **Privacy Manifest**: Bundled from [PrivacyInfo.xcprivacy](../MarkTo/PrivacyInfo.xcprivacy)
 
 ### 6. Build Configuration
 - ✅ **Debug Build**: Working and tested
@@ -85,20 +83,13 @@
 3. **App Preview** (optional): Short video demonstration
 
 ### 3. Distribution Build
-```bash
-# Create archive for App Store submission
-xcodebuild -project MarkTo.xcodeproj -scheme MarkTo -configuration Release archive -archivePath ./MarkTo.xcarchive
-
-# Export for App Store
-xcodebuild -exportArchive -archivePath ./MarkTo.xcarchive -exportPath ./AppStoreExport -exportOptionsPlist ExportOptions.plist
-```
+Follow the [App Store submission guide](APP_STORE_SUBMISSION_GUIDE.md) and use the sandboxed `MarkTo-AppStore` scheme.
 
 ### 4. Pre-Submission Testing
-- ✅ Test on clean macOS installation
-- ✅ Verify all menu bar functions work
-- ✅ Test Markdown conversion accuracy
-- ✅ Confirm privacy compliance
-- ✅ Validate app sandbox restrictions
+- [ ] Run the standalone and native unit tests and verify both unsigned builds.
+- [ ] Test the signed App Store build, including permission fallback and cancellation.
+- [ ] Verify that launch leaves the clipboard alone and explicit conversion writes rich text and plain text.
+- [ ] Verify Finder, menu-bar picker, and drop exports preserve existing files and editor drafts.
 
 ### 5. Submission Checklist
 - [ ] Upload build via Xcode or Transporter
@@ -118,10 +109,5 @@ xcodebuild -exportArchive -archivePath ./MarkTo.xcarchive -exportPath ./AppStore
 ## 📞 Support Information
 
 **Developer**: Attach Design
-**Privacy Policy**: See `PRIVACY_POLICY.md`
+**Privacy Policy**: See [PrivacyPolicy.md](PrivacyPolicy.md)
 **Contact**: [Your support email]
-**Version**: 1.0.1 (Bug fixes and improvements)
-
----
-
-Your app is now fully prepared for Mac App Store submission! All technical requirements are met and the build system is properly configured for distribution.

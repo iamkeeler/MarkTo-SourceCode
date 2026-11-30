@@ -5,9 +5,8 @@ on:
     branches: [ release ]
   workflow_dispatch: # Allow manual triggering
 
-# Security: Restrict permissions to minimum required
 permissions:
-  contents: write # Required to publish the GitHub release
+  contents: read
 
 env:
   APP_NAME: MarkTo
@@ -16,93 +15,47 @@ env:
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
 
 jobs:
-  security-scan:
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608  # v4.1.0 pinned to SHA
-    - name: Run security scan
-      run: |
-        echo "🔍 Scanning for potential security issues..."
-        # Check for hardcoded credentials
-        if grep -r -i "password\|secret\|key\|token" . --exclude-dir=.git --exclude-dir=.github --exclude="*.md" --exclude="*.yml" --exclude="*.yaml"; then
-          echo "⚠️  Warning: Found potential credential keywords in code"
-        else
-          echo "✅ No obvious credential keywords found"
-        fi
-        # Check recent commits
-        echo "📋 Recent commits:"
-        git log --oneline -n 5
+  validate:
+    if: github.ref == 'refs/heads/release'
+    uses: ./.github/workflows/macos-checks.yml
 
   build-and-release:
-    needs: security-scan
+    if: github.ref == 'refs/heads/release'
+    needs: validate
     runs-on: macos-latest
-    environment: production  # Requires manual approval for security
-    timeout-minutes: 60      # Prevent runaway jobs
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    concurrency:
+      group: markto-production-release
+      cancel-in-progress: false
     
     steps:
     - name: Checkout code
       uses: actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608  # v4.1.0 pinned to SHA
-      
-    - name: Select Xcode version
-      run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      with:
+        ref: ${{ github.sha }}
       
     - name: Show Xcode version
       run: xcodebuild -version
-
-    - name: Run standalone regression suite
-      run: |
-        set -euo pipefail
-        mkdir -p scratch/module-cache
-        swiftc -module-cache-path ./scratch/module-cache \
-          MarkTo/Models/*.swift \
-          MarkTo/Services/AppSettings.swift \
-          MarkTo/ViewModels/*.swift \
-          scripts/run_test_suite.swift \
-          -o ./scratch/test_runner
-        ./scratch/test_runner
-
-    - name: Run native macOS unit tests
-      run: |
-        set -euo pipefail
-        xcodebuild test \
-          -project MarkTo.xcodeproj \
-          -scheme "$SCHEME" \
-          -configuration Debug \
-          -destination "platform=macOS,arch=$(uname -m)" \
-          -derivedDataPath TestDerivedData \
-          -only-testing:MarkToTests \
-          CODE_SIGNING_ALLOWED=NO \
-          CODE_SIGNING_REQUIRED=NO
-
-    - name: Validate unsigned Release build
-      run: |
-        set -euo pipefail
-        xcodebuild \
-          -project MarkTo.xcodeproj \
-          -scheme "$SCHEME" \
-          -configuration "$CONFIGURATION" \
-          -destination "generic/platform=macOS" \
-          -derivedDataPath ValidationDerivedData \
-          build \
-          ARCHS="arm64 x86_64" \
-          ONLY_ACTIVE_ARCH=NO \
-          CODE_SIGNING_ALLOWED=NO \
-          CODE_SIGNING_REQUIRED=NO
       
     - name: Import Code Signing Certificates
       env:
         DEVELOPER_ID_APPLICATION_P12: ${{ secrets.DEVELOPER_ID_APPLICATION_P12 }}
-        KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         CERT_PASSWORD: ${{ secrets.CERT_PASSWORD }}
       run: |
         set -euo pipefail
 
+        umask 077
         echo "🔐 Setting up secure keychain..."
+        KEYCHAIN_PASSWORD=$(openssl rand -hex 32)
+        printf '::add-mask::%s\n' "$KEYCHAIN_PASSWORD"
         
         # Create unique keychain name to avoid conflicts
         KEYCHAIN_NAME="build-$(uuidgen).keychain"
         security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
+        printf 'MARKTO_CI_KEYCHAIN=%s\n' "$KEYCHAIN_NAME" >> "$GITHUB_ENV"
         security default-keychain -s "$KEYCHAIN_NAME"
         security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
         security set-keychain-settings -t 1800 -u "$KEYCHAIN_NAME"  # 30 min timeout
@@ -128,32 +81,20 @@ jobs:
         
         security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
     
-    - name: Get version number
-      id: version
-      run: |
-        set -euo pipefail
-        VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' MarkTo/Info.plist)
-        BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' MarkTo/Info.plist)
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "build=$BUILD" >> $GITHUB_OUTPUT
-        echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-    
     - name: Build app
+      env:
+        TEAM_ID: ${{ secrets.TEAM_ID }}
       run: |
         set -euo pipefail
         # List available signing identities for debugging
         echo "🔍 Available signing identities:"
         security find-identity -v -p codesigning
         
-        # Use the team ID from GitHub secrets (which we just verified)
-        TEAM_ID="${{ secrets.TEAM_ID }}"
-        echo "🏷️ Using Team ID: '$TEAM_ID'"
-        
         # Build with manual code signing for notarization
         xcodebuild \
           -project MarkTo.xcodeproj \
-          -scheme $SCHEME \
-          -configuration $CONFIGURATION \
+          -scheme "$SCHEME" \
+          -configuration "$CONFIGURATION" \
           -destination "generic/platform=macOS" \
           -derivedDataPath DerivedData \
           -archivePath "DerivedData/$APP_NAME.xcarchive" \
@@ -166,6 +107,19 @@ jobs:
           ENABLE_HARDENED_RUNTIME=YES \
           OTHER_CODE_SIGN_FLAGS="--timestamp --options=runtime" \
           PROVISIONING_PROFILE=""
+
+    - name: Read archived app version
+      id: version
+      run: |
+        set -euo pipefail
+        APP_PLIST="DerivedData/$APP_NAME.xcarchive/Products/Applications/$APP_NAME.app/Contents/Info.plist"
+        VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PLIST")
+        BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PLIST")
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$BUILD" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+          echo '::error::The archived app has invalid version or build metadata.'
+          exit 1
+        fi
+        printf 'version=%s\nbuild=%s\ntag=v%s\n' "$VERSION" "$BUILD" "$VERSION" >> "$GITHUB_OUTPUT"
     
     - name: Export app
       run: |
@@ -250,14 +204,20 @@ jobs:
         shasum -a 256 "$APP_NAME-${{ steps.version.outputs.version }}.dmg" > "$APP_NAME-${{ steps.version.outputs.version }}.dmg.sha256"
     
     - name: Create release notes
+      env:
+        RELEASE_VERSION: ${{ steps.version.outputs.version }}
       run: |
+        set -euo pipefail
+        CHANGES=$(awk -v heading="## $RELEASE_VERSION" '
+          $0 == heading { current = 1; next }
+          current && /^## / { exit }
+          current && NF { print }
+        ' CHANGELOG.md)
         cat > RELEASE_NOTES.md << EOF
         # MarkTo ${{ steps.version.outputs.version }}
         
         ## What's New
-        - Bug fixes and improvements
-        - Enhanced performance and stability
-        - Updated user interface elements
+        ${CHANGES:-- Maintenance and reliability fixes.}
         
         ## Installation
 
@@ -275,7 +235,7 @@ jobs:
         Verify the download with \`MarkTo-${{ steps.version.outputs.version }}.dmg.sha256\`.
         
         ## Open Source
-        MarkTo is open source! View the code at: https://github.com/iamkeeler/MarkTo-SourceCode
+        Source code is available at https://github.com/iamkeeler/MarkTo-SourceCode.
         
         ## License
         Creative Commons Attribution-NonCommercial 4.0 International License
@@ -284,38 +244,51 @@ jobs:
         EOF
     
     - name: Create GitHub Release
-      uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844  # v1 pinned to SHA
-      with:
-        tag_name: ${{ steps.version.outputs.tag }}
-        name: MarkTo ${{ steps.version.outputs.version }}
-        body_path: RELEASE_NOTES.md
-        draft: false
-        prerelease: false
-        files: |
-          DerivedData/MarkTo-${{ steps.version.outputs.version }}.dmg
-          DerivedData/MarkTo-${{ steps.version.outputs.version }}.dmg.sha256
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        RELEASE_VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        RELEASE_REF="refs/tags/$RELEASE_TAG"
+        if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+          echo '::error::The current checkout differs from the release workflow commit.'
+          exit 1
+        fi
+
+        EXISTING_RELEASE=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+          --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
+        if [[ -n "$EXISTING_RELEASE" ]]; then
+          echo "::error::A release or draft for $RELEASE_TAG already exists."
+          exit 1
+        fi
+
+        if git ls-remote --exit-code origin "$RELEASE_REF" >/dev/null; then
+          git fetch --no-tags --depth=1 origin "$RELEASE_REF"
+          if [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]]; then
+            echo "::error::$RELEASE_TAG already points to a different commit."
+            exit 1
+          fi
+        else
+          STATUS=$?
+          if [[ "$STATUS" -ne 2 ]]; then
+            exit "$STATUS"
+          fi
+          git push origin "$GITHUB_SHA:$RELEASE_REF"
+        fi
+
+        DMG="DerivedData/$APP_NAME-$RELEASE_VERSION.dmg"
+        gh release create "$RELEASE_TAG" "$DMG" "$DMG.sha256" \
+          --repo "$GITHUB_REPOSITORY" \
+          --verify-tag \
+          --target "$GITHUB_SHA" \
+          --title "$APP_NAME $RELEASE_VERSION" \
+          --notes-file RELEASE_NOTES.md
     
-    - name: Security cleanup
+    - name: Clean up signing files
       if: always()
       run: |
-        echo "🧹 Performing security cleanup..."
-        
-        # Remove any temporary certificate files
-        rm -f app_cert.p12 || true
-        rm -f ExportOptions.plist || true
-        
-        # Remove all build keychains (find by pattern)
-        echo "🔐 Cleaning up keychains..."
-        KEYCHAIN_LIST=$(security list-keychains | grep -E "build.*keychain" | tr -d '"' || true)
-        if [ -n "$KEYCHAIN_LIST" ]; then
-          for keychain in $KEYCHAIN_LIST; do
-            echo "Removing keychain: $keychain"
-            security delete-keychain "$keychain" || true
-          done
+        rm -f app_cert.p12
+        if [[ -n "${MARKTO_CI_KEYCHAIN:-}" ]]; then
+          security delete-keychain "$MARKTO_CI_KEYCHAIN"
         fi
-        
-        # Verify cleanup
-        echo "✅ Security cleanup completed"
-        security list-keychains | grep -E "build.*keychain" || echo "✅ No build keychains remaining"
