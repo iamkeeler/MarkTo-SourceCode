@@ -5,6 +5,7 @@ import AppKit
 struct SettingsView: View {
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
+    @AppStorage(AppPreferences.Keys.convertOnPaste) private var convertOnPaste = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var themeManager = ThemeManager.shared
     @EnvironmentObject private var appSettings: AppPreferences
@@ -154,6 +155,15 @@ struct SettingsView: View {
                             .labelsHidden()
                     }
                     .help("Display character count in the editor")
+
+                    LabeledContent("Convert on Paste") {
+                        Toggle("Convert on Paste", isOn: $convertOnPaste)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .accessibilityLabel("Convert on Paste")
+                            .accessibilityIdentifier("convertOnPasteToggle")
+                    }
+                    .help("Copy the converted editor text as RTF immediately after you paste")
 
                     // Rich Text Formatting Navigation
                     Button {

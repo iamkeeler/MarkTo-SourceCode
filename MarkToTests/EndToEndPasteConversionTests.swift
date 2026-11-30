@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import Combine
+import SwiftUI
 @testable import MarkTo
 
 @MainActor
@@ -122,6 +123,90 @@ final class EndToEndPasteConversionTests: XCTestCase {
         XCTAssertTrue(hasItalicTrait, "Pasted RTF must contain italic styling traits")
         XCTAssertTrue(hasCustomFontSize, "Pasted RTF must contain larger font sizes for headings")
         XCTAssertTrue(hasLinkAttribute, "Pasted RTF must contain clickable hyperlinks")
+    }
+
+    func testEmptyEditorFillsItsViewport() throws {
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        let host = NSHostingView(rootView: MarkdownEditor(
+            text: .constant(""), fontSize: 14, onPaste: nil, onFileHover: { _ in }, onFileDrop: { _ in }
+        ))
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+
+        func findEditor(in view: NSView) -> MarkdownTextView? {
+            if let editor = view as? MarkdownTextView { return editor }
+            return view.subviews.lazy.compactMap { findEditor(in: $0) }.first
+        }
+        let editor = try XCTUnwrap(findEditor(in: host))
+        let scrollView = try XCTUnwrap(editor.enclosingScrollView)
+        XCTAssertGreaterThan(scrollView.contentSize.height, 0)
+        XCTAssertGreaterThanOrEqual(editor.frame.height, scrollView.contentSize.height)
+        XCTAssertGreaterThanOrEqual(editor.frame.width, scrollView.contentSize.width)
+    }
+
+    func testNativePasteConvertsTheResultingDraft() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.setString("**new text**", forType: .string))
+        let viewModel = MainViewModel(formattingSnapshot: { .defaults }) { pasteboard }
+        viewModel.markdownText = "Introduction\n\nreplace me"
+
+        let textView = MarkdownTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        textView.isRichText = false
+        textView.string = viewModel.markdownText
+        textView.setSelectedRange((textView.string as NSString).range(of: "replace me"))
+        let coordinator = MarkdownEditor.Coordinator(text: Binding(
+            get: { viewModel.markdownText },
+            set: { viewModel.markdownText = $0 }
+        ))
+        textView.delegate = coordinator
+        defer { textView.delegate = nil }
+
+        textView.onPaste = viewModel.convertPastedMarkdown
+        let converted = XCTestExpectation(description: "Automatic clipboard conversion finished")
+        let observation = viewModel.$status.compactMap { $0 }.prefix(1).sink { _ in converted.fulfill() }
+        defer { observation.cancel() }
+
+        textView.performPaste(observing: pasteboard) {
+            XCTAssertTrue(textView.readSelection(from: pasteboard))
+        }
+
+        let result = await XCTWaiter.fulfillment(of: [converted], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(viewModel.status?.kind, .success)
+        XCTAssertEqual(viewModel.markdownText, "Introduction\n\n**new text**")
+        let rtf = try XCTUnwrap(pasteboard.data(forType: .rtf))
+        let decoded = try NSAttributedString(
+            data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil
+        )
+        XCTAssertEqual(pasteboard.string(forType: .string), decoded.string)
+        XCTAssertTrue(decoded.string.contains("Introduction"))
+        XCTAssertTrue(decoded.string.contains("new text"))
+        XCTAssertFalse(decoded.string.contains("replace me"))
+
+    }
+
+    func testConversionOnPastePreservesANewerClipboardItem() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.setString("# Paste this", forType: .string))
+        let viewModel = MainViewModel(formattingSnapshot: { .defaults }) { pasteboard }
+        viewModel.markdownText = "# Paste this"
+
+        let completed = XCTestExpectation(description: "Automatic clipboard conversion finished")
+        let observation = viewModel.$status.compactMap { $0 }.prefix(1).sink { _ in completed.fulfill() }
+        defer { observation.cancel() }
+
+        viewModel.convertPastedMarkdown(clipboardChangeCount: pasteboard.changeCount)
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Copied elsewhere during conversion", forType: .string))
+
+        let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(viewModel.status?.kind, .information)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Copied elsewhere during conversion")
+        XCTAssertNil(pasteboard.data(forType: .rtf))
     }
 
     func testMarkdownFileConversionCreatesSiblingRTFWithoutOverwritingExistingExport() throws {

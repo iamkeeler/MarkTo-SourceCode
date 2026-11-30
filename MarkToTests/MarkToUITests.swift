@@ -3,30 +3,44 @@ import AppKit
 
 final class MarkToUITests: XCTestCase {
     @MainActor
-    private func launchApp() -> XCUIApplication {
+    private func launchApp(convertOnPaste: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-hideOnStartup", "NO",
-            "-hideDockIcon", "NO"
+            "-hideDockIcon", "NO",
+            "-convertOnPaste", convertOnPaste ? "YES" : "NO"
         ]
         app.launch()
         return app
     }
 
     @MainActor
-    func testLaunchDoesNotReadClipboard() throws {
+    func testConvertOnPasteWaitsForAnExplicitPaste() throws {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString("# Clipboard content must stay private", forType: .string)
         defer { pasteboard.clearContents() }
 
-        let app = launchApp()
+        let app = launchApp(convertOnPaste: true)
         let window = app.windows["MarkTo"]
         XCTAssertTrue(window.waitForExistence(timeout: 3.0))
 
         let textEditor = window.textViews["Markdown input text editor"]
         XCTAssertTrue(textEditor.exists)
         XCTAssertEqual(textEditor.value as? String, "", "Launching MarkTo must not read clipboard content")
+        XCTAssertNil(pasteboard.data(forType: .rtf))
+
+        textEditor.click()
+        app.typeKey("v", modifierFlags: .command)
+        let status = window.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Status: RTF copied to clipboard'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertNotNil(pasteboard.data(forType: .rtf))
+        XCTAssertEqual(textEditor.value as? String, "# Clipboard content must stay private")
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(textEditor.value as? String, "")
+        XCTAssertNotNil(pasteboard.data(forType: .rtf))
     }
 
     @MainActor

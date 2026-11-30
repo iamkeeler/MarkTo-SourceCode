@@ -46,8 +46,18 @@ final class MainViewModel: ObservableObject {
     // MARK: - Public Methods
 
     func convertToRTF() {
+        convertToRTF(expectedClipboardChangeCount: nil)
+    }
+
+    func convertPastedMarkdown(clipboardChangeCount: Int) {
+        convertToRTF(expectedClipboardChangeCount: clipboardChangeCount)
+    }
+
+    private func convertToRTF(expectedClipboardChangeCount: Int?) {
         guard !markdownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showStatus(EditorStatus(message: "Please enter some markdown text", kind: .failure))
+            if expectedClipboardChangeCount == nil {
+                showStatus(EditorStatus(message: "Please enter some markdown text", kind: .failure))
+            }
             return
         }
 
@@ -59,6 +69,7 @@ final class MainViewModel: ObservableObject {
 
         conversionTask?.cancel()
         conversionTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let outcome = await Task.detached(priority: .userInitiated) {
                 let startTime = CFAbsoluteTimeGetCurrent()
                 let result = converter.convertToRTF(textToConvert)
@@ -72,7 +83,8 @@ final class MainViewModel: ObservableObject {
             self?.isConverting = false
             self?.handleConversionResult(
                 outcome.result,
-                processingTime: outcome.processingTime
+                processingTime: outcome.processingTime,
+                expectedClipboardChangeCount: expectedClipboardChangeCount
             )
         }
     }
@@ -84,30 +96,46 @@ final class MainViewModel: ObservableObject {
 
     // MARK: - Private Methods
 
-    private func handleConversionResult(_ result: Result<NSAttributedString, MarkdownConversionError>, processingTime: TimeInterval) {
+    private func handleConversionResult(
+        _ result: Result<NSAttributedString, MarkdownConversionError>,
+        processingTime: TimeInterval,
+        expectedClipboardChangeCount: Int?
+    ) {
         switch result {
         case .success(let attributedString):
-            guard copyToClipboard(attributedString) else {
-                showStatus(EditorStatus(message: "Could not write RTF to the clipboard", kind: .failure))
-                return
-            }
-            let timeText = String(format: "%.0f", processingTime * 1000)
-            showStatus(EditorStatus(message: "RTF copied to clipboard! (\(timeText)ms)", kind: .success))
+            copyToClipboard(attributedString, processingTime: processingTime,
+                            expectedChangeCount: expectedClipboardChangeCount)
         case .failure(let error):
             showStatus(EditorStatus(message: "Error: \(error.localizedDescription)", kind: .failure))
         }
     }
 
-    private func copyToClipboard(_ attributedString: NSAttributedString) -> Bool {
+    private func copyToClipboard(
+        _ attributedString: NSAttributedString,
+        processingTime: TimeInterval,
+        expectedChangeCount: Int?
+    ) {
+        let failure = EditorStatus(message: "Could not write RTF to the clipboard", kind: .failure)
         guard let rtfData = try? attributedString.serializedRTF() else {
-            return false
+            showStatus(failure)
+            return
         }
 
         let pasteboard = pasteboard()
+        if let expectedChangeCount, pasteboard.changeCount != expectedChangeCount {
+            showStatus(EditorStatus(message: "Clipboard changed. Use Convert to RTF to copy this draft.", kind: .information))
+            return
+        }
+
         pasteboard.clearContents()
         let wroteRTF = pasteboard.setData(rtfData, forType: .rtf)
         let wrotePlainText = pasteboard.setString(attributedString.string, forType: .string)
-        return wroteRTF && wrotePlainText
+        guard wroteRTF && wrotePlainText else {
+            showStatus(failure)
+            return
+        }
+        let timeText = String(format: "%.0f", processingTime * 1000)
+        showStatus(EditorStatus(message: "RTF copied to clipboard! (\(timeText)ms)", kind: .success))
     }
 
     func showStatus(_ status: EditorStatus) {

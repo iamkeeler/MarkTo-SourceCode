@@ -27,6 +27,7 @@ class AppPreferences: ObservableObject {
         static let hideDockIcon = "hideDockIcon"
         static let startAtLogin = "startAtLogin"
         static let hideOnStartup = "hideOnStartup"
+        static let convertOnPaste = "convertOnPaste"
     }
 
     @Published var hideDockIcon: Bool {

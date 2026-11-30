@@ -6,6 +6,7 @@ Use the existing [MarkTo listing](https://apps.apple.com/us/app/markto/id6748564
 
 - [ ] Run `bash scripts/check-macos.sh` and record the commit, test results, version, build and architectures. This verifies the two unsigned archives.
 - [ ] Test the signed sandboxed app on a disposable clipboard. Verify that launch leaves the clipboard untouched, ⌘R offers both rich text and plain text, and the draft remains editable.
+- [ ] Enable Convert on Paste, paste into each editor, and verify the clipboard output and selection undo. Disable the setting and confirm that pasting waits for manual conversion.
 - [ ] Export through Finder, the menu-bar picker and both editor drop targets. Verify that existing RTF files and drafts survive.
 - [ ] Exercise Save recovery, a collision at a chosen destination, cancellation and mixed-batch feedback. Follow the closed-editor result case in the [design review checks](../design.md#reviewing-a-change).
 

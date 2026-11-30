@@ -44,6 +44,8 @@ MarkTo requires macOS 13 Ventura or later.
 3. Select **Convert to RTF**, or press **Command-R**.
 4. Paste the result into a rich-text app.
 
+To skip the convert step, turn on **Settings → Editor → Convert on Paste**. Pasting in either editor then converts the current draft and copies the result to the clipboard.
+
 ### Convert a file
 
 Use any of these methods:
@@ -67,7 +69,7 @@ Markdown conversion happens on your Mac. MarkTo contains no analytics or telemet
 
 MarkTo accesses only the data needed for the action you choose:
 
-- **Clipboard:** MarkTo does not read the clipboard when it opens. It writes converted rich text and plain text only after you select Convert.
+- **Clipboard:** Launch leaves the clipboard alone. MarkTo writes converted rich text and plain text when you select Convert or paste with Convert on Paste enabled.
 - **Markdown files:** MarkTo reads files you open, select, or drop into the app. The RTF goes beside the source or to the destination you choose.
 - **Settings:** MarkTo stores app and formatting preferences in local macOS preferences.
 

@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var windowProbe = NSView()
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
+    @AppStorage(AppPreferences.Keys.convertOnPaste) private var convertOnPaste = false
     var isMenuBar: Bool
     private let onOpenSettings: () -> Void
     var popoverArrowOffset: CGFloat
@@ -76,26 +77,30 @@ struct ContentView: View {
                 settingsButton
             }
 
-            TextEditor(text: $viewModel.markdownText)
-                .font(.system(size: fontSize, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .background(.clear)
-                .frame(minHeight: 160)
-                .padding(16)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.quaternary, lineWidth: 0.5)
-                }
-                .accessibilityLabel("Markdown input text editor")
-                // TextEditor normally inserts a dropped file URL as text. Handle the
-                // drop here as well as on the enclosing surface so it becomes an export.
-                .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
+            markdownEditor
 
             Text("Drop a Markdown file here to export it as RTF")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
+        }
+    }
+
+    private var markdownEditor: some View {
+        let pasteHandler: (@MainActor (Int) -> Void)? = convertOnPaste ? viewModel.convertPastedMarkdown : nil
+        return MarkdownEditor(
+            text: $viewModel.markdownText,
+            fontSize: CGFloat(fontSize),
+            onPaste: pasteHandler,
+            onFileHover: { isFileDropTargeted = $0 },
+            onFileDrop: { Self.exportDroppedFile($0, showInline: inlineExportStatus()) }
+        )
+        .frame(minHeight: 160)
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(.quaternary, lineWidth: 0.5)
         }
     }
 
@@ -229,14 +234,7 @@ struct ContentView: View {
             return false
         }
 
-        let window = windowProbe.window
-        let showInline: MarkdownFileExportCoordinator.InlineStatus = { [weak viewModel, weak windowProbe, weak window] status in
-            guard let viewModel, let window, windowProbe?.window === window,
-                  window.isVisible, !window.isMiniaturized else { return false }
-            viewModel.showStatus(status)
-            return true
-        }
-
+        let showInline = inlineExportStatus()
         provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
             let url: URL?
             if error != nil {
@@ -250,15 +248,29 @@ struct ContentView: View {
             }
 
             Task { @MainActor in
-                let coordinator = MarkdownFileExportCoordinator.shared
-                if let url {
-                    coordinator.exportFiles(at: [url], showInline: showInline)
-                } else {
-                    coordinator.reportUnreadableDrop(showInline: showInline)
-                }
+                Self.exportDroppedFile(url, showInline: showInline)
             }
         }
         return true
+    }
+
+    private func inlineExportStatus() -> MarkdownFileExportCoordinator.InlineStatus {
+        let window = windowProbe.window
+        return { [weak viewModel, weak windowProbe, weak window] status in
+            guard let viewModel, let window, windowProbe?.window === window,
+                  window.isVisible, !window.isMiniaturized else { return false }
+            viewModel.showStatus(status)
+            return true
+        }
+    }
+
+    private static func exportDroppedFile(_ url: URL?, showInline: @escaping MarkdownFileExportCoordinator.InlineStatus) {
+        let coordinator = MarkdownFileExportCoordinator.shared
+        if let url {
+            coordinator.exportFiles(at: [url], showInline: showInline)
+        } else {
+            coordinator.reportUnreadableDrop(showInline: showInline)
+        }
     }
 
     @ViewBuilder
