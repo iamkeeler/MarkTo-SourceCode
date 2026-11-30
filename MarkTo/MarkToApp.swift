@@ -15,6 +15,8 @@ struct MarkToApp: App {
                 .navigationTitle("MarkTo")
                 .frame(width: 420, height: 380)
                 .environmentObject(appSettings)
+                // AppDelegate exports opened files. Reuse an editor scene if one is visible.
+                .handlesExternalEvents(preferring: [], allowing: ["file://"])
         }
         .windowResizability(.contentSize)
 
