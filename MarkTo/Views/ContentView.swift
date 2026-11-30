@@ -1,40 +1,57 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
 struct ContentView: View {
-    @StateObject private var viewModel = MainViewModel()
+    @StateObject private var viewModel: MainViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowProbe = NSView()
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
-    var isMenuBar: Bool = false
-    var onOpenSettings: (() -> Void)? = nil
-    var popoverArrowOffset: CGFloat = 0
+    @AppStorage(AppPreferences.Keys.convertOnPaste) private var convertOnPaste = false
+    var isMenuBar: Bool
+    private let onOpenSettings: () -> Void
+    var popoverArrowOffset: CGFloat
 
     @State private var isHoveringSettings = false
     @State private var isFileDropTargeted = false
+
+    init(
+        viewModel: MainViewModel? = nil,
+        isMenuBar: Bool = false,
+        onOpenSettings: @escaping () -> Void,
+        popoverArrowOffset: CGFloat = 0
+    ) {
+        _viewModel = StateObject(wrappedValue: viewModel ?? MainViewModel())
+        self.isMenuBar = isMenuBar
+        self.onOpenSettings = onOpenSettings
+        self.popoverArrowOffset = popoverArrowOffset
+    }
 
     var body: some View {
         VStack(spacing: 20) {
             editorSection
             convertButton
 
-            if !viewModel.statusMessage.isEmpty {
-                statusBanner
+            if let status = viewModel.status {
+                statusBanner(status)
             }
         }
         .padding(.horizontal, 24)
         .padding(.top, isMenuBar ? 32 : 24)
-        .padding(.bottom, viewModel.statusMessage.isEmpty ? 24 : 32)
+        .padding(.bottom, viewModel.status == nil ? 24 : 32)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: viewModel.status)
         .navigationTitle("MarkTo")
         .background { containerBackground }
+        .background {
+            EditorWindowProbe(view: windowProbe)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .mask { containerMask }
         .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
         .overlay { fileDropOverlay }
-        .onReceive(NotificationCenter.default.publisher(for: .markdownFileConversionCompleted)) { notification in
-            guard let result = notification.userInfo?["result"] as? Result<MarkdownFileConversionResult, MarkdownFileConversionError> else {
-                return
-            }
-            viewModel.handleExternalFileConversion(result)
-        }
     }
 
     private var editorSection: some View {
@@ -60,37 +77,35 @@ struct ContentView: View {
                 settingsButton
             }
 
-            TextEditor(text: $viewModel.markdownText)
-                .font(.system(size: fontSize, design: .monospaced))
-                .scrollContentBackground(.hidden)
-                .background(.clear)
-                .frame(minHeight: 160)
-                .padding(16)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.quaternary, lineWidth: 0.5)
-                }
-                .accessibilityLabel("Markdown input text editor")
-                // TextEditor normally inserts a dropped file URL as text. Handle the
-                // drop here as well as on the enclosing surface so it becomes an export.
-                .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
+            markdownEditor
 
-            Text("Drop a .md file here to create a sibling RTF document")
+            Text("Drop a Markdown file here to export it as RTF")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
     }
 
+    private var markdownEditor: some View {
+        let pasteHandler: (@MainActor (Int) -> Void)? = convertOnPaste ? viewModel.convertPastedMarkdown : nil
+        return MarkdownEditor(
+            text: $viewModel.markdownText,
+            fontSize: CGFloat(fontSize),
+            onPaste: pasteHandler,
+            onFileHover: { isFileDropTargeted = $0 },
+            onFileDrop: { Self.exportDroppedFile($0, showInline: inlineExportStatus()) }
+        )
+        .frame(minHeight: 160)
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(.quaternary, lineWidth: 0.5)
+        }
+    }
+
     private var settingsButton: some View {
-        Button {
-            if let onOpenSettings {
-                onOpenSettings()
-            } else {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
-        } label: {
+        Button(action: onOpenSettings) {
             Image(systemName: "gearshape")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -139,8 +154,11 @@ struct ContentView: View {
         }
         .disabled(viewModel.markdownText.isEmpty || viewModel.isConverting)
         .buttonStyle(.plain)
-        .scaleEffect(viewModel.isConverting ? 0.98 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isConverting)
+        .scaleEffect(viewModel.isConverting && !reduceMotion ? 0.98 : 1)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8),
+            value: viewModel.isConverting
+        )
         .accessibilityLabel(
             viewModel.isConverting
                 ? "Converting markdown to RTF"
@@ -153,15 +171,21 @@ struct ContentView: View {
         viewModel.markdownText.isEmpty ? Color.secondary.opacity(0.35) : .accentColor
     }
 
-    private var statusBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: viewModel.isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(viewModel.isSuccess ? .green : .orange)
+    private func statusBanner(_ status: EditorStatus) -> some View {
+        let appearance: (symbol: String, color: Color) = switch status.kind {
+        case .success: ("checkmark.circle.fill", .green)
+        case .information: ("info.circle.fill", .secondary)
+        case .failure: ("exclamationmark.triangle.fill", .orange)
+        }
+
+        return HStack(spacing: 8) {
+            Image(systemName: appearance.symbol)
+                .foregroundStyle(appearance.color)
                 .font(.system(size: 16, weight: .medium))
 
-            Text(viewModel.statusMessage)
+            Text(status.message)
                 .font(.subheadline)
-                .foregroundStyle(viewModel.isSuccess ? .green : .orange)
+                .foregroundStyle(.primary)
 
             Spacer()
         }
@@ -170,16 +194,14 @@ struct ContentView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(
-                    viewModel.isSuccess ? Color.green.opacity(0.3) : Color.orange.opacity(0.3),
-                    lineWidth: 1
-                )
+                .strokeBorder(appearance.color.opacity(0.3), lineWidth: 1)
         }
-        .transition(.asymmetric(
+        .transition(reduceMotion ? .identity : .asymmetric(
             insertion: .scale(scale: 0.8).combined(with: .opacity),
             removal: .scale(scale: 0.9).combined(with: .opacity)
         ))
-        .accessibilityLabel("Status: \(viewModel.statusMessage)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Status: \(status.message)")
     }
 
     @ViewBuilder
@@ -193,8 +215,6 @@ struct ContentView: View {
                             .font(.system(size: 28, weight: .medium))
                         Text("Convert Markdown File")
                             .font(.headline)
-                        Text("Creates an RTF beside the source file")
-                            .font(.subheadline)
                     }
                     .foregroundStyle(.tint)
                 }
@@ -214,9 +234,12 @@ struct ContentView: View {
             return false
         }
 
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+        let showInline = inlineExportStatus()
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
             let url: URL?
-            if let itemURL = item as? URL {
+            if error != nil {
+                url = nil
+            } else if let itemURL = item as? URL {
                 url = itemURL
             } else if let data = item as? Data {
                 url = URL(dataRepresentation: data, relativeTo: nil)
@@ -224,12 +247,30 @@ struct ContentView: View {
                 url = nil
             }
 
-            guard let url else { return }
             Task { @MainActor in
-                viewModel.convertMarkdownFile(at: url)
+                Self.exportDroppedFile(url, showInline: showInline)
             }
         }
         return true
+    }
+
+    private func inlineExportStatus() -> MarkdownFileExportCoordinator.InlineStatus {
+        let window = windowProbe.window
+        return { [weak viewModel, weak windowProbe, weak window] status in
+            guard let viewModel, let window, windowProbe?.window === window,
+                  window.isVisible, !window.isMiniaturized else { return false }
+            viewModel.showStatus(status)
+            return true
+        }
+    }
+
+    private static func exportDroppedFile(_ url: URL?, showInline: @escaping MarkdownFileExportCoordinator.InlineStatus) {
+        let coordinator = MarkdownFileExportCoordinator.shared
+        if let url {
+            coordinator.exportFiles(at: [url], showInline: showInline)
+        } else {
+            coordinator.reportUnreadableDrop(showInline: showInline)
+        }
     }
 
     @ViewBuilder
@@ -256,6 +297,16 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 20)
         }
     }
+}
+
+private struct EditorWindowProbe: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context: Context) -> NSView {
+        view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 // MARK: - Popover Anchor Shape
@@ -332,6 +383,6 @@ struct PopoverShape: Shape {
 
 #Preview {
     NavigationView {
-        ContentView()
+        ContentView(onOpenSettings: {})
     }
 }

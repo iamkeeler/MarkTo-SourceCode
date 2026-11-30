@@ -25,7 +25,6 @@ final class MarkdownParser: @unchecked Sendable {
     
     // Component processors
     private let inlineProcessor: InlineProcessor
-    private let listProcessor: ListProcessor
     private let blockProcessor: BlockProcessor
     private let tableProcessor: TableProcessor
     
@@ -49,7 +48,6 @@ final class MarkdownParser: @unchecked Sendable {
         
         // Initialize processors
         self.inlineProcessor = InlineProcessor(formatting: formatting)
-        self.listProcessor = ListProcessor(inlineProcessor: inlineProcessor)
         self.blockProcessor = BlockProcessor(inlineProcessor: inlineProcessor)
         self.tableProcessor = TableProcessor(inlineProcessor: inlineProcessor)
     }
@@ -77,9 +75,14 @@ final class MarkdownParser: @unchecked Sendable {
     }
     
     // MARK: - Core Parsing Logic
+
+    static func lines(in markdown: String) -> [String] {
+        markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+    }
     
     private func parseMarkdown(_ markdown: String) throws -> NSAttributedString {
-        let lines = markdown.components(separatedBy: .newlines)
+        let lines = Self.lines(in: markdown)
+        let listProcessor = ListProcessor(inlineProcessor: inlineProcessor)
         let context = ParsingContext(
             baseFont: baseFont,
             codeFont: codeFont,
@@ -99,38 +102,26 @@ final class MarkdownParser: @unchecked Sendable {
             
             // Handle empty lines
             if trimmedLine.isEmpty {
-                handleEmptyLine(result, context: context)
+                result.append(Self.newlineString)
                 i += 1
                 continue
             }
             
             // Handle code blocks (fenced)
-            if trimmedLine.hasPrefix("```") {
-                let codeBlockResult = parseCodeBlock(lines: lines, startIndex: i, context: context)
+            if let fence = MarkdownFence(trimmedLine) {
+                let codeBlockResult = parseCodeBlock(fence, lines: lines, startIndex: i, context: context)
                 result.append(codeBlockResult.content)
                 i = codeBlockResult.nextIndex
-                continue
-            }
-            
-            // Skip processing if we're inside a code block
-            if context.isInCodeBlock {
-                result.append(NSAttributedString(
-                    string: line,
-                    attributes: [
-                        .font: context.codeFont,
-                        .foregroundColor: NSColor.textColor,
-                        .backgroundColor: NSColor.controlBackgroundColor
-                    ]
-                ))
-                result.append(MarkdownParser.newlineString)
-                i += 1
+                if i < totalLines, codeBlockResult.content.length > 0 {
+                    result.append(Self.newlineString)
+                }
                 continue
             }
             
             // Parse the line based on its type
-            let lineContent = parseLine(line, context: context, lines: lines, currentIndex: &i)
+            let lineContent = parseLine(line, context: context, listProcessor: listProcessor, lines: lines, currentIndex: &i)
             result.append(lineContent)
-            result.append(MarkdownParser.newlineString)
+            result.append(Self.newlineString)
             
             i += 1
         }
@@ -140,7 +131,13 @@ final class MarkdownParser: @unchecked Sendable {
     
     // MARK: - Line Parsing
     
-    private func parseLine(_ line: String, context: ParsingContext, lines: [String], currentIndex: inout Int) -> NSAttributedString {
+    private func parseLine(
+        _ line: String,
+        context: ParsingContext,
+        listProcessor: ListProcessor,
+        lines: [String],
+        currentIndex: inout Int
+    ) -> NSAttributedString {
         let trimmedLine = line.trimmingCharacters(in: .whitespaces)
         
         // Check for tables first (they can contain other markdown)
@@ -151,25 +148,6 @@ final class MarkdownParser: @unchecked Sendable {
             return tableResult.content
         }
         
-        // Quick check for plain text to optimize common case
-        if !trimmedLine.isEmpty {
-            let firstChar = trimmedLine.first!
-            let hasMarkdownChars = trimmedLine.contains("*") || trimmedLine.contains("_") || trimmedLine.contains("`") || trimmedLine.contains("[") || trimmedLine.contains("<") || trimmedLine.contains("!") || trimmedLine.contains("~") || trimmedLine.contains(":")
-
-            if !hasMarkdownChars &&
-               firstChar != "#" && firstChar != ">" && firstChar != "-" && firstChar != "*" && firstChar != "+" && firstChar != "|" && !firstChar.isNumber {
-
-                // Might still be a bare URL
-                let mightBeBareURL = trimmedLine.contains("http://") || trimmedLine.contains("https://")
-
-                if !mightBeBareURL {
-                    // This is a plain text line without any markdown formatting
-                    context.listContext.reset()
-                    return NSAttributedString(string: line, attributes: [.font: context.baseFont])
-                }
-            }
-        }
-
         // Check for horizontal rules
         if blockProcessor.isHorizontalRule(trimmedLine) {
             context.listContext.reset()
@@ -195,151 +173,117 @@ final class MarkdownParser: @unchecked Sendable {
 
         // Task lists must be detected before unordered lists because both begin
         // with the same bullet marker.
-        if let match = ParsingContext.taskListPattern.firstMatch(in: line, options: [], range: lineRange) {
-            let prefix = nsLine.substring(with: match.range)
-            let indentLevel = listProcessor.calculateIndentLevel(prefix)
+        if let match = ParsingContext.taskListPattern.firstMatch(in: line, range: lineRange) {
+            let markerEnd = match.range(at: 2).upperBound
+            let markerPadding = nsLine.substring(from: markerEnd).prefix(while: \.isWhitespace)
+            let level = listLevel(in: nsLine, match: match, contentStart: markerEnd + max(1, markerPadding.utf16.count), type: .task, context: context)
             let checkbox = nsLine.substring(with: match.range(at: 3))
             let isChecked = checkbox == "x" || checkbox == "X"
-            let text = nsLine.substring(from: match.range.location + match.range.length)
-            context.listContext.updateWith(level: indentLevel, type: .task)
-            return listProcessor.createTaskListItem(text, isChecked: isChecked, level: indentLevel, context: context)
+            let text = nsLine.substring(from: match.range.upperBound)
+            return listProcessor.createTaskListItem(text, isChecked: isChecked, level: level, context: context)
         }
 
-        // Check for unordered lists
-        if let match = ParsingContext.unorderedListPattern.firstMatch(in: line, options: [], range: lineRange) {
-            let prefix = nsLine.substring(with: match.range)
-            let indentLevel = listProcessor.calculateIndentLevel(prefix)
-            let text = nsLine.substring(from: match.range.location + match.range.length)
-            context.listContext.updateWith(level: indentLevel, type: .unordered)
-            return listProcessor.createUnorderedListItem(text, level: indentLevel, context: context)
+        if let match = ParsingContext.unorderedListPattern.firstMatch(in: line, range: lineRange) {
+            let level = listLevel(in: nsLine, match: match, contentStart: match.range.upperBound, type: .unordered, context: context)
+            let text = nsLine.substring(from: match.range.upperBound)
+            return listProcessor.createUnorderedListItem(text, level: level, context: context)
         }
-        
-        // Check for ordered lists
-        if let match = ParsingContext.orderedListPattern.firstMatch(in: line, options: [], range: lineRange) {
-            let prefix = nsLine.substring(with: match.range)
-            let indentLevel = listProcessor.calculateIndentLevel(prefix)
+
+        if let match = ParsingContext.orderedListPattern.firstMatch(in: line, range: lineRange) {
+            let level = listLevel(in: nsLine, match: match, contentStart: match.range.upperBound, type: .ordered, context: context)
             let number = nsLine.substring(with: match.range(at: 2))
-            let text = nsLine.substring(from: match.range.location + match.range.length)
-            context.listContext.updateWith(level: indentLevel, type: .ordered)
-            return listProcessor.createOrderedListItem(text, number: number, level: indentLevel, context: context)
+            let text = nsLine.substring(from: match.range.upperBound)
+            return listProcessor.createOrderedListItem(text, number: number, level: level, context: context)
         }
-        
-        // Check for definition lists
+
+        let indentation = ListProcessor.columnWidth(of: line.prefix(while: \.isWhitespace))
         if trimmedLine.hasPrefix(": ") {
             let text = String(trimmedLine.dropFirst(2))
-            context.listContext.updateWith(level: 1, type: .definition)
+            context.listContext.startItem(markerIndent: indentation, contentIndent: indentation + 2, type: .definition)
             return blockProcessor.createDefinition(text, context: context)
         }
-        
-        // Check for list continuation
-        if listProcessor.isListContinuation(line, listContext: context.listContext) {
-            let indentLevel = context.listContext.currentLevel
-            context.listContext.setContinuation()
-            return listProcessor.createListContinuation(trimmedLine, level: indentLevel, context: context)
+
+        if let item = context.listContext.continuation(at: indentation) {
+            return listProcessor.createListContinuation(trimmedLine, item: item, context: context)
         }
-        
+
         // Regular paragraph - this breaks lists unless it's clearly a continuation
         context.listContext.reset()
         return processRegularText(line, context: context)
     }
     
+    private func listLevel(
+        in line: NSString,
+        match: NSTextCheckingResult,
+        contentStart: Int,
+        type: ListContext.ListType,
+        context: ParsingContext
+    ) -> Int {
+        let markerIndent = ListProcessor.columnWidth(of: line.substring(with: match.range(at: 1)))
+        let contentIndent = ListProcessor.columnWidth(of: line.substring(to: contentStart))
+        return context.listContext.startItem(markerIndent: markerIndent, contentIndent: contentIndent, type: type)
+    }
+
     // MARK: - Specialized Parsing Methods
     
-    private func handleEmptyLine(_ result: NSMutableAttributedString, context: ParsingContext) {
-        if context.listContext.isInList {
-            // Add reduced spacing within lists
-            result.append(MarkdownParser.newlineString)
-        } else {
-            result.append(MarkdownParser.newlineString)
+    private func parseCodeBlock(
+        _ fence: MarkdownFence,
+        lines: [String],
+        startIndex: Int,
+        context: ParsingContext
+    ) -> (content: NSAttributedString, nextIndex: Int) {
+        context.listContext.reset()
+
+        if let endIndex = lines.indices.dropFirst(startIndex + 1).first(where: { fence.closes(with: lines[$0]) }) {
+            let codeLines = Array(lines[(startIndex + 1)..<endIndex])
+            let content = blockProcessor.createCodeBlock(codeLines, language: fence.language, context: context)
+            return (content: content, nextIndex: endIndex + 1)
         }
-    }
-    
-    private func parseCodeBlock(lines: [String], startIndex: Int, context: ParsingContext) -> (content: NSAttributedString, nextIndex: Int) {
-        let firstLine = lines[startIndex].trimmingCharacters(in: .whitespaces)
-        
-        if !context.isInCodeBlock {
-            // Starting code block
-            context.isInCodeBlock = true
-            context.codeBlockLanguage = String(firstLine.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-            if context.codeBlockLanguage?.isEmpty == true {
-                context.codeBlockLanguage = nil
-            }
-            context.listContext.reset() // Code blocks break lists
-            
-            // Look for the closing ```
-            var codeLines: [String] = []
-            var i = startIndex + 1
-            let totalLines = lines.count
-            
-            while i < totalLines {
-                let line = lines[i]
-                if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    // Found closing marker
-                    let language = context.codeBlockLanguage
-                    context.isInCodeBlock = false
-                    context.codeBlockLanguage = nil
-                    let content = blockProcessor.createCodeBlock(codeLines, language: language, context: context)
-                    return (content: content, nextIndex: i + 1)
-                } else {
-                    codeLines.append(line)
-                }
-                i += 1
-            }
-            
-            // No closing marker found - treat as regular text
-            context.isInCodeBlock = false
-            let content = inlineProcessor.processInlineMarkdown(firstLine, baseFont: context.baseFont, codeFont: context.codeFont)
-            return (content: content, nextIndex: startIndex + 1)
-        } else {
-            // Ending code block
-            context.isInCodeBlock = false
-            context.codeBlockLanguage = nil
-            return (content: NSAttributedString(string: ""), nextIndex: startIndex + 1)
-        }
+
+        // Keep an unmatched opening marker as regular text.
+        return (content: processRegularText(lines[startIndex], context: context), nextIndex: startIndex + 1)
     }
     
     // MARK: - Text Processing Helpers
     
-    private func processRegularText(_ line: String, context: ParsingContext) -> NSAttributedString {
-        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+    private func processRegularText(_ text: String, context: ParsingContext) -> NSAttributedString {
         let bodyFormatting = context.formatting.formatting(for: .body)
-
-        func applyingBodyFormatting(to attributedString: NSAttributedString) -> NSAttributedString {
-            let result = NSMutableAttributedString(attributedString: attributedString)
-            guard result.length > 0 else { return result }
-            result.addAttributes(
-                [
-                    .paragraphStyle: context.paragraphStyle(for: .body),
-                    .kern: bodyFormatting.characterSpacing
-                ],
-                range: NSRange(location: 0, length: result.length)
-            )
-            return result
-        }
-        
-        // Check for double-space line break (markdown line break)
-        if line.hasSuffix("  ") && !trimmedLine.isEmpty {
-            let textWithoutTrailingSpaces = String(line.dropLast(2))
-            let content = applyingBodyFormatting(
-                to: inlineProcessor.processInlineMarkdown(
-                    textWithoutTrailingSpaces,
-                    baseFont: context.baseFont,
-                    codeFont: context.codeFont
-                )
-            )
-            let result = NSMutableAttributedString()
-            result.append(content)
-            result.append(MarkdownParser.newlineString)  // Hard line break
-            return result
-        }
-        
-        // Regular paragraph text
-        return applyingBodyFormatting(
-            to: inlineProcessor.processInlineMarkdown(
-                trimmedLine,
+        let result = NSMutableAttributedString(
+            attributedString: inlineProcessor.processInlineMarkdown(
+                text,
                 baseFont: context.baseFont,
                 codeFont: context.codeFont
             )
         )
+        guard result.length > 0 else { return result }
+        result.addAttributes(
+            [
+                .paragraphStyle: context.paragraphStyle(for: .body),
+                .kern: bodyFormatting.characterSpacing
+            ],
+            range: NSRange(location: 0, length: result.length)
+        )
+        return result
+    }
+}
+
+struct MarkdownFence {
+    let length: Int
+    let language: String?
+
+    init?(_ line: String) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let marks = trimmed.prefix(while: { $0 == "`" })
+        guard marks.count >= 3 else { return nil }
+
+        let info = trimmed.dropFirst(marks.count).trimmingCharacters(in: .whitespaces)
+        guard !info.contains("`") else { return nil }
+        length = marks.count
+        language = info.isEmpty ? nil : info
+    }
+
+    func closes(with line: String) -> Bool {
+        guard let closing = MarkdownFence(line) else { return false }
+        return closing.length >= length && closing.language == nil
     }
 }

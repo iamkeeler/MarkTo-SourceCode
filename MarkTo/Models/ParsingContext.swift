@@ -27,12 +27,6 @@ class ParsingContext {
     static let horizontalRulePattern = try! NSRegularExpression(pattern: #"^(\s{0,3})([-*_])\s*(\2\s*){2,}$"#)
     static let codeBlockPattern = try! NSRegularExpression(pattern: #"^```"#)
     
-    // Trimmed variants are available to callers that have already discarded indentation.
-    static let unorderedListTrimmedPattern = try! NSRegularExpression(pattern: #"^([-*+])\\s"#)
-    static let orderedListTrimmedPattern = try! NSRegularExpression(pattern: #"^\\d+\\.\\s"#)
-    static let taskListTrimmedPattern = try! NSRegularExpression(pattern: #"^([-*+])\\s*\\[([ xX])\\]\\s"#)
-    static let anyListTrimmedPattern = try! NSRegularExpression(pattern: #"^([-*+]|\\d+\\.)\\s+"#)
-
     init(
         baseFont: NSFont = NSFont.systemFont(ofSize: 14),
         codeFont: NSFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
@@ -109,62 +103,46 @@ class ParsingContext {
     }
 }
 
-// MARK: - List Context (Enhanced)
-class ListContext {
-    var isInList: Bool = false
-    var currentLevel: Int = 0
-    var lastListType: ListType = .unordered
-    var lastWasListItem: Bool = false
-    var listStack: [ListInfo] = [] // Track nested list information
-    
+// MARK: - List Context
+final class ListContext {
+    private var items: [ListInfo] = []
+
     enum ListType {
         case unordered, ordered, task, definition
     }
-    
+
     struct ListInfo {
         let type: ListType
         let level: Int
-        let startNumber: Int? // For ordered lists
+        let markerIndent: Int
+        let contentIndent: Int
     }
-    
-    func updateWith(level: Int, type: ListType, startNumber: Int? = nil) {
-        isInList = true
-        currentLevel = level
-        lastListType = type
-        lastWasListItem = true
-        
-        // Manage list stack for proper nesting
-        while !listStack.isEmpty && listStack.last!.level >= level {
-            listStack.removeLast()
+
+    @discardableResult
+    func startItem(markerIndent: Int, contentIndent: Int, type: ListType) -> Int {
+        let level: Int
+        if let parent = items.last(where: { $0.contentIndent <= markerIndent }) {
+            level = parent.level + 1
+        } else if let root = items.first, markerIndent >= root.markerIndent {
+            level = root.level
+        } else {
+            level = (markerIndent + 2) / 4
         }
-        
-        listStack.append(ListInfo(type: type, level: level, startNumber: startNumber))
+
+        while let item = items.last, item.level >= level {
+            items.removeLast()
+        }
+        items.append(ListInfo(type: type, level: level, markerIndent: markerIndent, contentIndent: contentIndent))
+        return level
     }
-    
+
+    func continuation(at indentation: Int) -> ListInfo? {
+        guard let index = items.lastIndex(where: { $0.contentIndent <= indentation }) else { return nil }
+        items.removeSubrange((index + 1)..<items.endIndex)
+        return items[index]
+    }
+
     func reset() {
-        isInList = false
-        currentLevel = 0
-        lastWasListItem = false
-        listStack.removeAll()
-    }
-    
-    func setContinuation() {
-        lastWasListItem = false
-    }
-    
-    func getCurrentListInfo() -> ListInfo? {
-        return listStack.last
-    }
-    
-    func getNextNumber(for level: Int) -> Int {
-        // Find the ordered list at this level and return next number
-        for i in stride(from: listStack.count - 1, through: 0, by: -1) {
-            let listInfo = listStack[i]
-            if listInfo.level == level && listInfo.type == .ordered {
-                // Count items at this level
-                return (listInfo.startNumber ?? 1) + 1
-            }
-        }
-        return 1
+        items.removeAll()
     }
 }

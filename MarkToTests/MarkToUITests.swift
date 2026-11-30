@@ -3,30 +3,44 @@ import AppKit
 
 final class MarkToUITests: XCTestCase {
     @MainActor
-    private func launchApp() -> XCUIApplication {
+    private func launchApp(convertOnPaste: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-hideOnStartup", "NO",
-            "-hideDockIcon", "NO"
+            "-hideDockIcon", "NO",
+            "-convertOnPaste", convertOnPaste ? "YES" : "NO"
         ]
         app.launch()
         return app
     }
 
     @MainActor
-    func testLaunchDoesNotReadClipboard() throws {
+    func testConvertOnPasteWaitsForAnExplicitPaste() throws {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString("# Clipboard content must stay private", forType: .string)
         defer { pasteboard.clearContents() }
 
-        let app = launchApp()
+        let app = launchApp(convertOnPaste: true)
         let window = app.windows["MarkTo"]
         XCTAssertTrue(window.waitForExistence(timeout: 3.0))
 
         let textEditor = window.textViews["Markdown input text editor"]
         XCTAssertTrue(textEditor.exists)
         XCTAssertEqual(textEditor.value as? String, "", "Launching MarkTo must not read clipboard content")
+        XCTAssertNil(pasteboard.data(forType: .rtf))
+
+        textEditor.click()
+        app.typeKey("v", modifierFlags: .command)
+        let status = window.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Status: RTF copied to clipboard'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertNotNil(pasteboard.data(forType: .rtf))
+        XCTAssertEqual(textEditor.value as? String, "# Clipboard content must stay private")
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(textEditor.value as? String, "")
+        XCTAssertNotNil(pasteboard.data(forType: .rtf))
     }
 
     @MainActor
@@ -54,6 +68,26 @@ final class MarkToUITests: XCTestCase {
         let settingsWindow = app.windows["Settings"]
         let settingsAppeared = settingsWindow.waitForExistence(timeout: 3.0)
         XCTAssertTrue(settingsAppeared, "Settings should open from the main-window gear button")
+
+        let minimizeButton = settingsWindow.buttons[XCUIIdentifierMinimizeWindow]
+        XCTAssertTrue(minimizeButton.isHittable)
+        minimizeButton.click()
+        let minimized = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == FALSE"),
+            object: minimizeButton
+        )
+        wait(for: [minimized], timeout: 3)
+
+        app.typeKey(",", modifierFlags: .command)
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hittable == TRUE"),
+            object: minimizeButton
+        )
+        wait(for: [restored], timeout: 3)
+        XCTAssertEqual(
+            app.windows.matching(identifier: "Settings").count, 1,
+            "The Settings shortcut should restore the window opened by the gear"
+        )
     }
 
     @MainActor

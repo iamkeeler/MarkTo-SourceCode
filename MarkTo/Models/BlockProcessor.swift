@@ -5,6 +5,7 @@ import AppKit
 /// Handles block-level markdown elements: headers, blockquotes, code blocks, horizontal rules
 class BlockProcessor {
     private let inlineProcessor: InlineProcessor
+    private static let closingHeadingPattern = try! NSRegularExpression(pattern: #"(?:^|[ \t]+)#+[ \t]*$"#)
     
     init(inlineProcessor: InlineProcessor) {
         self.inlineProcessor = inlineProcessor
@@ -222,8 +223,12 @@ class BlockProcessor {
         
         if let match = ParsingContext.headerPattern.firstMatch(in: trimmed, options: [], range: range) {
             let text = nsTrimmed.substring(from: match.range.upperBound)
-            // Remove trailing # if present
-            return text.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+            let textRange = NSRange(text.startIndex..<text.endIndex, in: text)
+            return Self.closingHeadingPattern.stringByReplacingMatches(
+                in: text,
+                range: textRange,
+                withTemplate: ""
+            )
         }
         
         return trimmed

@@ -19,6 +19,7 @@
 		A100000129000000000000048 /* ThemeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000129000000000000049 /* ThemeManager.swift */; };
 		A1000001290000000000001A /* MarkToApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001290000000000001B /* MarkToApp.swift */; };
 		A1000001290000000000001C /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001290000000000001D /* ContentView.swift */; };
+		A100000129000000000000058 /* MarkdownEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000129000000000000059 /* MarkdownEditor.swift */; };
 		A1000001290000000000001E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000001290000000000001F /* Assets.xcassets */; };
 		A1000001290000000000002A /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000001290000000000002B /* Preview Assets.xcassets */; };
 		A1000001290000000000002C /* MainViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001290000000000002D /* MainViewModel.swift */; };
@@ -34,6 +35,7 @@
 		B100000129000000000000013 /* TableConversionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000129000000000000006 /* TableConversionTests.swift */; };
 		B100000129000000000000014 /* UIViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000129000000000000007 /* UIViewModelTests.swift */; };
 		B100000129000000000000015 /* MarkToUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000129000000000000004 /* MarkToUITests.swift */; };
+		A100000129000000000000057 /* MarkdownFileExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000129000000000000056 /* MarkdownFileExportCoordinator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,11 +72,13 @@
 		A100000129000000000000050 /* MarkTo-AppStore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "MarkTo-AppStore.entitlements"; sourceTree = "<group>"; };
 		A1000001290000000000001B /* MarkToApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkToApp.swift; sourceTree = "<group>"; };
 		A1000001290000000000001D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A100000129000000000000059 /* MarkdownEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditor.swift; sourceTree = "<group>"; };
 		A1000001290000000000001F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000001290000000000002B /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		A1000001290000000000002D /* MainViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewModel.swift; sourceTree = "<group>"; };
 		A1000001290000000000002F /* MarkdownConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownConverter.swift; sourceTree = "<group>"; };
 		A100000129000000000000054 /* MarkdownFileConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownFileConverter.swift; sourceTree = "<group>"; };
+		A100000129000000000000055 /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
 		B826F9EB3BB645A3978A5433 /* ListProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListProcessor.swift; sourceTree = "<group>"; };
 		CCC3C0BBF0074099B781158C /* ParsingContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParsingContext.swift; sourceTree = "<group>"; };
 		FBD9A94CDFB64A5A852B6A7C /* BlockProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockProcessor.swift; sourceTree = "<group>"; };
@@ -87,6 +91,7 @@
 		B100000129000000000000007 /* UIViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIViewModelTests.swift; sourceTree = "<group>"; };
 		B100000129000000000000008 /* MarkToTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MarkToTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B100000129000000000000009 /* MarkToUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MarkToUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A100000129000000000000056 /* MarkdownFileExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownFileExportCoordinator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +142,7 @@
 			isa = PBXGroup;
 			children = (
 				A100000129000000000000034 /* Info.plist */,
+				A100000129000000000000055 /* Version.xcconfig */,
 				A100000129000000000000035 /* MarkTo.entitlements */,
 				A100000129000000000000050 /* MarkTo-AppStore.entitlements */,
 				A100000129000000000000052 /* PrivacyInfo.xcprivacy */,
@@ -163,6 +169,7 @@
 			isa = PBXGroup;
 			children = (
 				A1000001290000000000001D /* ContentView.swift */,
+				A100000129000000000000059 /* MarkdownEditor.swift */,
 				A100000129000000000000033 /* SettingsView.swift */,
 				A100000129000000000000047 /* FormattingCustomizationView.swift */,
 			);
@@ -198,6 +205,7 @@
 		A100000129000000000000039 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				A100000129000000000000056 /* MarkdownFileExportCoordinator.swift */,
 				A100000129000000000000031 /* MenuBarManager.swift */,
 				A100000129000000000000041 /* AppSettings.swift */,
 			);
@@ -349,6 +357,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000001290000000000001C /* ContentView.swift in Sources */,
+				A100000129000000000000058 /* MarkdownEditor.swift in Sources */,
 				A1000001290000000000002C /* MainViewModel.swift in Sources */,
 				A1000001290000000000002E /* MarkdownConverter.swift in Sources */,
 				A100000129000000000000053 /* MarkdownFileConverter.swift in Sources */,
@@ -358,6 +367,7 @@
 				FBD9A94CDFB64A5A852B6A7B /* BlockProcessor.swift in Sources */,
 				9FF3B67F57984C5FBC4359C0 /* TableProcessor.swift in Sources */,
 				2E1BC3762AE549B1879B3B3B /* MarkdownParser.swift in Sources */,
+				A100000129000000000000057 /* MarkdownFileExportCoordinator.swift in Sources */,
 				A100000129000000000000030 /* MenuBarManager.swift in Sources */,
 				A100000129000000000000040 /* AppSettings.swift in Sources */,
 				A100000129000000000000042 /* FormattingPreferences.swift in Sources */,
@@ -531,6 +541,7 @@
 		};
 		A100000129000000000000023 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A100000129000000000000055 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -538,7 +549,6 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"MarkTo/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -553,7 +563,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.attachdesign.markto;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -564,6 +573,7 @@
 		};
 		A100000129000000000000024 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A100000129000000000000055 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -571,7 +581,6 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"MarkTo/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -586,7 +595,6 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.attachdesign.markto;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -655,6 +663,7 @@
 		};
 		A100000129000000000000027 /* AppStore */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A100000129000000000000055 /* Version.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -662,7 +671,6 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 17;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"MarkTo/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -678,7 +686,6 @@
 					"@executable_path/../Frameworks",
 				);
 				LM_FILTER_WARNINGS = YES;
-				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.attachdesign.markto;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

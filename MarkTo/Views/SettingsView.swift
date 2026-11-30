@@ -1,18 +1,15 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct SettingsView: View {
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
-    @StateObject private var themeManager = ThemeManager()
+    @AppStorage(AppPreferences.Keys.convertOnPaste) private var convertOnPaste = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var themeManager = ThemeManager.shared
     @EnvironmentObject private var appSettings: AppPreferences
     @State private var navigationPath = NavigationPath()
-
-    private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? version : "\(version) (\(build))"
-    }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -72,7 +69,7 @@ struct SettingsView: View {
                             Menu {
                                 ForEach(AppTheme.allCases) { theme in
                                     Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                             themeManager.currentTheme = theme
                                         }
                                     } label: {
@@ -159,6 +156,15 @@ struct SettingsView: View {
                     }
                     .help("Display character count in the editor")
 
+                    LabeledContent("Convert on Paste") {
+                        Toggle("Convert on Paste", isOn: $convertOnPaste)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                            .accessibilityLabel("Convert on Paste")
+                            .accessibilityIdentifier("convertOnPasteToggle")
+                    }
+                    .help("Copy the converted editor text as RTF immediately after you paste")
+
                     // Rich Text Formatting Navigation
                     Button {
                         navigationPath.append("formatting")
@@ -180,7 +186,7 @@ struct SettingsView: View {
                 Section {
                     // App Info
                     LabeledContent("Version") {
-                        Text(appVersion)
+                        Text(AppVersion.displayName())
                             .foregroundStyle(.secondary)
                     }
 
@@ -253,7 +259,7 @@ struct SettingsView: View {
                     // Contributing Link
                     LabeledContent("Contributing") {
                         Button("Contribute") {
-                            if let url = URL(string: "https://github.com/iamkeeler/MarkTo-SourceCode/blob/main/CONTRIBUTING.md") {
+                            if let url = URL(string: "https://github.com/iamkeeler/MarkTo-SourceCode/blob/main/docs/CONTRIBUTING.md") {
                                 NSWorkspace.shared.open(url)
                             }
                         }

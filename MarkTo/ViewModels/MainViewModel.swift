@@ -1,14 +1,21 @@
 import Foundation
 import AppKit
-import SwiftUI
+import Combine
 
 private struct ConversionOutcome: @unchecked Sendable {
     let result: Result<NSAttributedString, MarkdownConversionError>
     let processingTime: TimeInterval
 }
 
-private struct FileConversionOutcome: @unchecked Sendable {
-    let result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
+struct EditorStatus: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case success
+        case information
+        case failure
+    }
+
+    let message: String
+    let kind: Kind
 }
 
 @MainActor
@@ -21,17 +28,36 @@ final class MainViewModel: ObservableObject {
         }
     }
     @Published var isConverting: Bool = false
-    @Published var statusMessage: String = ""
-    @Published var isSuccess: Bool = false
+    @Published private(set) var status: EditorStatus?
 
+    private let formattingSnapshot: @MainActor () -> FormattingSnapshot
+    private let pasteboard: @MainActor () -> NSPasteboard
     private var conversionTask: Task<Void, Never>?
     private var statusClearTask: Task<Void, Never>?
+
+    init(
+        formattingSnapshot: @escaping @MainActor () -> FormattingSnapshot = { FormattingPreferences.shared.snapshot() },
+        pasteboard: @escaping @MainActor () -> NSPasteboard = { .general }
+    ) {
+        self.formattingSnapshot = formattingSnapshot
+        self.pasteboard = pasteboard
+    }
 
     // MARK: - Public Methods
 
     func convertToRTF() {
+        convertToRTF(expectedClipboardChangeCount: nil)
+    }
+
+    func convertPastedMarkdown(clipboardChangeCount: Int) {
+        convertToRTF(expectedClipboardChangeCount: clipboardChangeCount)
+    }
+
+    private func convertToRTF(expectedClipboardChangeCount: Int?) {
         guard !markdownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showStatus("Please enter some markdown text", isSuccess: false)
+            if expectedClipboardChangeCount == nil {
+                showStatus(EditorStatus(message: "Please enter some markdown text", kind: .failure))
+            }
             return
         }
 
@@ -39,12 +65,11 @@ final class MainViewModel: ObservableObject {
         clearStatus()
 
         let textToConvert = markdownText
-        let converter = MarkdownConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
+        let converter = MarkdownConverter(formatting: formattingSnapshot())
 
         conversionTask?.cancel()
         conversionTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let outcome = await Task.detached(priority: .userInitiated) {
                 let startTime = CFAbsoluteTimeGetCurrent()
                 let result = converter.convertToRTF(textToConvert)
@@ -58,56 +83,10 @@ final class MainViewModel: ObservableObject {
             self?.isConverting = false
             self?.handleConversionResult(
                 outcome.result,
-                processingTime: outcome.processingTime
+                processingTime: outcome.processingTime,
+                expectedClipboardChangeCount: expectedClipboardChangeCount
             )
         }
-    }
-
-    func loadFile(at url: URL) {
-        let hasSecurityScope = url.startAccessingSecurityScopedResource()
-        defer {
-            if hasSecurityScope {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        do {
-            markdownText = try String(contentsOf: url, encoding: .utf8)
-            showStatus("Loaded \(url.lastPathComponent)", isSuccess: true)
-        } catch {
-            showStatus("Could not open \(url.lastPathComponent)", isSuccess: false)
-        }
-    }
-
-    func convertMarkdownFile(at url: URL) {
-        guard MarkdownFileConverter.supports(url) else {
-            showStatus("Drop a .md or .markdown file", isSuccess: false)
-            return
-        }
-
-        isConverting = true
-        clearStatus()
-
-        let converter = MarkdownFileConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
-
-        conversionTask?.cancel()
-        conversionTask = Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
-                FileConversionOutcome(result: converter.convertFile(at: url))
-            }.value
-
-            guard !Task.isCancelled else { return }
-            self?.isConverting = false
-            self?.handleFileConversionResult(outcome.result)
-        }
-    }
-
-    func handleExternalFileConversion(
-        _ result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
-    ) {
-        handleFileConversionResult(result)
     }
 
     func clearText() {
@@ -117,55 +96,51 @@ final class MainViewModel: ObservableObject {
 
     // MARK: - Private Methods
 
-    private func handleConversionResult(_ result: Result<NSAttributedString, MarkdownConversionError>, processingTime: TimeInterval) {
-        switch result {
-        case .success(let attributedString):
-            guard copyToClipboard(attributedString) else {
-                showStatus("Could not write RTF to the clipboard", isSuccess: false)
-                return
-            }
-            let timeText = String(format: "%.0f", processingTime * 1000)
-            showStatus("RTF copied to clipboard! (\(timeText)ms)", isSuccess: true)
-        case .failure(let error):
-            showStatus("Error: \(error.localizedDescription)", isSuccess: false)
-        }
-    }
-
-    private func handleFileConversionResult(
-        _ result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
+    private func handleConversionResult(
+        _ result: Result<NSAttributedString, MarkdownConversionError>,
+        processingTime: TimeInterval,
+        expectedClipboardChangeCount: Int?
     ) {
         switch result {
-        case .success(let output):
-            markdownText = output.markdown
-            showStatus("Created \(output.outputURL.lastPathComponent)", isSuccess: true)
+        case .success(let attributedString):
+            copyToClipboard(attributedString, processingTime: processingTime,
+                            expectedChangeCount: expectedClipboardChangeCount)
         case .failure(let error):
-            showStatus(error.localizedDescription, isSuccess: false)
+            showStatus(EditorStatus(message: "Error: \(error.localizedDescription)", kind: .failure))
         }
     }
 
-    @discardableResult
-    private func copyToClipboard(_ attributedString: NSAttributedString) -> Bool {
-        let pasteboard = NSPasteboard.general
-        guard let rtfData = try? attributedString.data(
-            from: NSRange(location: 0, length: attributedString.length),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
-        ) else {
-            return false
+    private func copyToClipboard(
+        _ attributedString: NSAttributedString,
+        processingTime: TimeInterval,
+        expectedChangeCount: Int?
+    ) {
+        let failure = EditorStatus(message: "Could not write RTF to the clipboard", kind: .failure)
+        guard let rtfData = try? attributedString.serializedRTF() else {
+            showStatus(failure)
+            return
+        }
+
+        let pasteboard = pasteboard()
+        if let expectedChangeCount, pasteboard.changeCount != expectedChangeCount {
+            showStatus(EditorStatus(message: "Clipboard changed. Use Convert to RTF to copy this draft.", kind: .information))
+            return
         }
 
         pasteboard.clearContents()
         let wroteRTF = pasteboard.setData(rtfData, forType: .rtf)
         let wrotePlainText = pasteboard.setString(attributedString.string, forType: .string)
-        return wroteRTF && wrotePlainText
+        guard wroteRTF && wrotePlainText else {
+            showStatus(failure)
+            return
+        }
+        let timeText = String(format: "%.0f", processingTime * 1000)
+        showStatus(EditorStatus(message: "RTF copied to clipboard! (\(timeText)ms)", kind: .success))
     }
 
-    private func showStatus(_ message: String, isSuccess: Bool) {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            self.statusMessage = message
-            self.isSuccess = isSuccess
-        }
+    func showStatus(_ status: EditorStatus) {
+        self.status = status
 
-        // Clear status after delay
         statusClearTask?.cancel()
         statusClearTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
@@ -175,8 +150,8 @@ final class MainViewModel: ObservableObject {
     }
 
     private func clearStatus() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            statusMessage = ""
+        if status != nil {
+            status = nil
         }
         statusClearTask?.cancel()
         statusClearTask = nil

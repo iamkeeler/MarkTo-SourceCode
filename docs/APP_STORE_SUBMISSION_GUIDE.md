@@ -2,13 +2,11 @@
 
 ## ✅ Pre-Submission Checklist
 
-Your MarkTo app has been prepared for Mac App Store submission with the following updates:
-
-### 📋 **Requirements Met**
+### 📋 **Project configuration**
 
 #### 1. **Info.plist Configuration**
 - ✅ **Bundle Identifier**: `com.attachdesign.markto` (registered domain)
-- ✅ **Version Numbers**: CFBundleVersion: "2", CFBundleShortVersionString: "1.0.1"
+- ✅ **Version Numbers**: Set in [Version.xcconfig](../MarkTo/Version.xcconfig) and checked in the built app
 - ✅ **App Category**: `public.app-category.productivity`
 - ✅ **Minimum System Version**: macOS 13.0
 - ✅ **Privacy API Usage Declaration**: UserDefaults usage declared
@@ -18,8 +16,8 @@ Your MarkTo app has been prepared for Mac App Store submission with the followin
 
 #### 2. **App Sandbox & Entitlements**
 - ✅ **App Sandbox**: Enabled (`com.apple.security.app-sandbox`)
-- ✅ **File Access**: User-selected read-only files
-- ✅ **Network Access**: Client connections (for privacy policy link)
+- ✅ **File Access**: User-selected read/write files
+- ✅ **Network Access**: Settings links open in the default browser. Conversion runs offline.
 - ✅ **Security Settings**: Hardened runtime compatible
 
 #### 3. **Assets & Icons**
@@ -37,23 +35,14 @@ Your MarkTo app has been prepared for Mac App Store submission with the followin
 
 #### 1. **Apple Developer Account Setup**
 - Ensure you have an active Apple Developer Program membership
-- Register the bundle ID `com.attachdesign.markto` in App Store Connect
-- Create app record in App Store Connect
+- Sign into the Apple Developer team that owns `com.attachdesign.markto` in Xcode Settings → Accounts.
+- Compare the build number in [Version.xcconfig](../MarkTo/Version.xcconfig) with the latest uploaded build.
 
 #### 2. **Code Signing & Provisioning**
-```bash
-# Create distribution certificate and provisioning profile
-# Set up app-specific password for notarization
-```
+Select the owning team in the App Store configuration. Validate the signed archive in Xcode Organizer before uploading.
 
 #### 3. **Build for Distribution**
-```bash
-# Archive for distribution
-xcodebuild archive -project MarkTo.xcodeproj -scheme MarkTo -archivePath MarkTo.xcarchive
-
-# Export for App Store
-xcodebuild -exportArchive -archivePath MarkTo.xcarchive -exportPath MarkTo -exportOptionsPlist ExportOptions.plist
-```
+Use the [App Store archive command in the README](../README.md#build-from-source). In Xcode Organizer, select the signed archive, run Validate App, and use Distribute App → App Store Connect when ready to upload.
 
 #### 4. **App Store Connect Configuration**
 - **App Name**: MarkTo
@@ -64,10 +53,10 @@ xcodebuild -exportArchive -archivePath MarkTo.xcarchive -exportPath MarkTo -expo
 - **Privacy Policy URL**: https://MarkTo.attach.design/privacy.html
 
 #### 5. **Testing Requirements**
-- ✅ **Functionality Testing**: All features work as expected
-- ✅ **Sandbox Testing**: App works correctly in sandboxed environment
-- ✅ **File Access Testing**: Markdown file handling works
-- ✅ **Menu Bar Testing**: Menu bar integration functions properly
+- [ ] Test the signed sandboxed build through Finder, the menu-bar picker, and both editor drop targets.
+- [ ] Exercise the Save panel fallback and cancellation from a source folder that requires destination permission.
+- [ ] Verify that existing exports and editor drafts survive file conversion.
+- [ ] Verify clipboard conversion and draft retention after reopening the popover.
 
 ### 📱 **App Store Listing Information**
 
@@ -134,8 +123,3 @@ Consider these pricing models:
 - **Developer**: Attach.design
 - **Support Email**: support@attach.design
 - **Website**: https://attach.design
-
----
-## 🎉 Your app is now ready for Mac App Store submission!
-
-All technical requirements have been met. Focus on creating great screenshots and a compelling app description for the best App Store presence.

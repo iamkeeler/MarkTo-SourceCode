@@ -279,4 +279,36 @@ final class TableConversionTests: XCTestCase {
         XCTAssertFalse(tableProcessor.isHeaderSeparator("====="), "Equals signs instead of dashes should be invalid")
         XCTAssertFalse(tableProcessor.isHeaderSeparator(""), "Empty string should be invalid")
     }
+
+    func testEscapedPipesAndEmphasisSurviveRTF() throws {
+        let markdown = #"""
+        | Example | Status |
+        | --- | --- |
+        | \*literal\* and A \| B | *Italic* |
+        | `C:\Users\name` | trailing pipe \|
+        """#
+        let converted = try converter.convertToRTF(markdown).get()
+        let data = try converted.data(
+            from: NSRange(location: 0, length: converted.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+        let output = try NSAttributedString(
+            data: data,
+            options: [.documentType: NSAttributedString.DocumentType.rtf],
+            documentAttributes: nil
+        )
+
+        XCTAssertTrue(output.string.contains("*literal* and A | B"))
+        XCTAssertTrue(output.string.contains(#"C:\Users\name"#))
+        XCTAssertTrue(output.string.contains("trailing pipe |"))
+        XCTAssertEqual(output.string.filter { $0 == "│" }.count, 3)
+
+        for (text, isItalic) in [("*literal*", false), ("Italic", true)] {
+            let range = (output.string as NSString).range(of: text)
+            let index = try XCTUnwrap(range.location == NSNotFound ? nil : range.location)
+            let font = try XCTUnwrap(output.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+            XCTAssertEqual(font.fontDescriptor.symbolicTraits.contains(.italic), isItalic)
+        }
+    }
+
 }

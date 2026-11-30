@@ -10,6 +10,14 @@ protocol LoginItemManaging: AnyObject {
 
 extension SMAppService: LoginItemManaging {}
 
+enum AppVersion {
+    static func displayName(from infoDictionary: [String: Any]? = Bundle.main.infoDictionary) -> String {
+        let version = infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let build = infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return build.isEmpty ? version : "\(version) (\(build))"
+    }
+}
+
 // MARK: - App Settings Manager
 @MainActor
 class AppPreferences: ObservableObject {
@@ -19,6 +27,7 @@ class AppPreferences: ObservableObject {
         static let hideDockIcon = "hideDockIcon"
         static let startAtLogin = "startAtLogin"
         static let hideOnStartup = "hideOnStartup"
+        static let convertOnPaste = "convertOnPaste"
     }
 
     @Published var hideDockIcon: Bool {

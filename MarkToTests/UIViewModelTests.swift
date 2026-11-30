@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import Combine
 import SwiftUI
 @testable import MarkTo
@@ -21,17 +22,17 @@ final class UIViewModelTests: XCTestCase {
 
         XCTAssertEqual(vm.markdownText, "", "Initial markdown text should be empty")
         XCTAssertFalse(vm.isConverting, "isConverting should be false initially")
-        XCTAssertEqual(vm.statusMessage, "", "Status message should be empty initially")
-        XCTAssertFalse(vm.isSuccess, "isSuccess should be false initially")
+        XCTAssertNil(vm.status, "Status should be absent initially")
     }
 
     func testMainViewModelClearText() {
         let vm = MainViewModel()
         vm.markdownText = "# Test Heading"
+        vm.showStatus(EditorStatus(message: "Created Test.rtf", kind: .success))
         vm.clearText()
 
         XCTAssertEqual(vm.markdownText, "", "clearText should empty the markdown text")
-        XCTAssertEqual(vm.statusMessage, "", "clearText should clear status message")
+        XCTAssertNil(vm.status, "clearText should clear status")
     }
 
     func testMainViewModelEmptyConversionGuard() {
@@ -40,8 +41,71 @@ final class UIViewModelTests: XCTestCase {
         vm.convertToRTF()
 
         XCTAssertFalse(vm.isConverting, "isConverting should remain false for empty text")
-        XCTAssertEqual(vm.statusMessage, "Please enter some markdown text", "Should warn about empty text")
-        XCTAssertFalse(vm.isSuccess, "isSuccess should be false for empty input error")
+        XCTAssertEqual(vm.status, EditorStatus(message: "Please enter some markdown text", kind: .failure))
+    }
+
+    func testMarkdownFileExportPreservesEditorDraft() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MarkToEditorDraft-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let sourceURL = directory.appendingPathComponent("Release Notes.md")
+        try "# Release Notes".write(to: sourceURL, atomically: true, encoding: .utf8)
+        let viewModel = MainViewModel()
+        viewModel.markdownText = "# Draft in progress"
+
+        let coordinator = MarkdownFileExportCoordinator { _, _ in
+            XCTFail("A writable sibling destination should not require a picker")
+            return nil
+        }
+        let completed = XCTestExpectation(description: "Editor received file export status")
+        coordinator.exportFiles(at: [sourceURL]) { status in
+            viewModel.showStatus(status)
+            completed.fulfill()
+            return true
+        }
+
+        let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(viewModel.markdownText, "# Draft in progress")
+        XCTAssertEqual(viewModel.status, EditorStatus(message: "Created Release Notes.rtf", kind: .success))
+    }
+
+    func testSavedAppearanceAppliesToExistingAndNewWindows() throws {
+        let suiteName = "com.attachdesign.markto.theme-tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(AppTheme.dark.rawValue, forKey: ThemeManager.preferenceKey)
+
+        let app = NSApplication.shared
+        let previousAppearance = app.appearance
+        defer { app.appearance = previousAppearance }
+        app.appearance = NSAppearance(named: .aqua)
+
+        let existingWindow = NSWindow(
+            contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false
+        )
+        let themeManager = ThemeManager(userDefaults: defaults)
+        XCTAssertEqual(themeManager.currentTheme, .dark)
+        XCTAssertEqual(app.appearance?.name, .aqua)
+
+        themeManager.applyAppearance()
+        XCTAssertEqual(app.appearance?.name, .darkAqua)
+        XCTAssertEqual(existingWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+        let newWindow = NSWindow(
+            contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false
+        )
+        XCTAssertEqual(newWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+        themeManager.currentTheme = .light
+        XCTAssertEqual(newWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua)
+        XCTAssertEqual(defaults.string(forKey: ThemeManager.preferenceKey), AppTheme.light.rawValue)
+
+        themeManager.currentTheme = .system
+        XCTAssertNil(app.appearance)
+        XCTAssertEqual(defaults.string(forKey: ThemeManager.preferenceKey), AppTheme.system.rawValue)
     }
 
     // MARK: - FormattingViewModel UI State & Action Tests

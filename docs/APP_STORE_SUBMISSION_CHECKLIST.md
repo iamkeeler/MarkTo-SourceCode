@@ -1,127 +1,21 @@
-# MarkTo - Mac App Store Submission Checklist
+# MarkTo Mac App Store release checklist
 
-## ✅ Completed App Store Preparation Tasks
+Use the existing [MarkTo listing](https://apps.apple.com/us/app/markto/id6748564673?mt=12) for the macOS app with bundle ID `com.attachdesign.markto`. The release version and build come from [Version.xcconfig](../MarkTo/Version.xcconfig). MarkTo targets macOS 13 Ventura or later. Use the `MarkTo-AppStore` scheme and [App Store sandbox entitlements](../MarkTo/MarkTo-AppStore.entitlements).
 
-### 1. App Configuration & Metadata
-- ✅ **Bundle Identifier**: Updated to `com.attachdesign.markto`
-- ✅ **App Name**: Renamed from "MarkToRTF" to "MarkTo"
-- ✅ **Version**: Set to 1.0.1
-- ✅ **Copyright**: Added "© 2025 Attach Design"
+## Verify the release candidate
 
-### 2. Info.plist Compliance
-- ✅ **CFBundleIdentifier**: `com.attachdesign.markto`
-- ✅ **CFBundleName**: MarkTo
-- ✅ **CFBundleDisplayName**: MarkTo
-- ✅ **CFBundleVersion**: 1
-- ✅ **CFBundleShortVersionString**: 1.0.1
-- ✅ **LSMinimumSystemVersion**: 13.0
-- ✅ **LSUIElement**: true (menu bar app)
-- ✅ **NSHumanReadableCopyright**: © 2025 Attach Design
-- ✅ **ITSAppUsesNonExemptEncryption**: false
-- ✅ **NSPrivacyAccessedAPITypes**: Configured for UserDefaults usage
+- [ ] Run `bash scripts/check-macos.sh` and record the commit, test results, version, build and architectures. This verifies the two unsigned archives.
+- [ ] Test the signed sandboxed app on a disposable clipboard. Verify that launch leaves the clipboard untouched, ⌘R offers both rich text and plain text, and the draft remains editable.
+- [ ] Enable Convert on Paste, paste into each editor, and verify the clipboard output and selection undo. Disable the setting and confirm that pasting waits for manual conversion.
+- [ ] Export through Finder, the menu-bar picker and both editor drop targets. Verify that existing RTF files and drafts survive.
+- [ ] Exercise Save recovery, a collision at a chosen destination, cancellation and mixed-batch feedback. Follow the closed-editor result case in the [design review checks](../design.md#reviewing-a-change).
 
-### 3. Document Type Support
-- ✅ **CFBundleDocumentTypes**: Configured for Markdown files
-- ✅ **Supported Extensions**: .md, .markdown, .text
-- ✅ **UTI**: public.markdown-text
-- ✅ **Document Role**: Editor
+## Prepare the existing app record
 
-### 4. Entitlements Configuration
-- ✅ **App Sandbox**: Enabled (`com.apple.security.app-sandbox`)
-- ✅ **Hardened Runtime**: Configured for Release builds
-- ✅ **Network Client**: Enabled (`com.apple.security.network.client`)
-- ✅ **File Access**: User selected read-only files (`com.apple.security.files.user-selected.read-only`)
-- ✅ **Development Entitlements**: Separate file for Debug builds
-- ✅ **App Store Entitlements**: `MarkTo-AppStore.entitlements` for distribution
+- [ ] Sign into the owning Apple Developer team in Xcode. Check the newest uploaded build in App Store Connect before choosing the build number.
+- [ ] Review the existing app’s description, screenshots, privacy disclosures and support details. Confirm that the [published privacy policy](https://markto.attach.design/privacy.html) responds and that the [marketing site](https://markto.attach.design/) states the same minimum macOS version as the app bundle.
+- [ ] Use [CHANGELOG.md](../CHANGELOG.md) for the version’s “What’s New” copy.
+- [ ] Sign and validate the App Store archive in Xcode Organizer. Follow the [submission guide](APP_STORE_SUBMISSION_GUIDE.md) for the distribution steps.
+- [ ] Upload the validated archive, wait for processing, and attach that build to the macOS version. Check the release option and version metadata before submitting for review.
 
-### 5. Privacy & Security
-- ✅ **Privacy Policy**: Created comprehensive policy document
-- ✅ **Data Collection**: Minimal - only local user preferences
-- ✅ **Network Usage**: None - purely local processing
-- ✅ **Privacy Manifest**: Configured in Info.plist
-
-### 6. Build Configuration
-- ✅ **Debug Build**: Working and tested
-- ✅ **Release Build**: Working with optimizations
-- ✅ **Code Signing**: Configured for both development and distribution
-- ✅ **Symbol Generation**: dSYM files generated for Release builds
-
-### 7. User Interface & Accessibility
-- ✅ **Menu Bar Integration**: Custom icon with template rendering
-- ✅ **Modern SwiftUI**: Form-based settings with native appearance
-- ✅ **Dynamic Layout**: Proper window sizing and message display
-- ✅ **About Section**: Version info, copyright, and developer links
-
-### 8. Functionality Testing
-- ✅ **Markdown Conversion**: RTF output working correctly
-- ✅ **Clipboard Integration**: Copy to clipboard functionality
-- ✅ **Settings Persistence**: User preferences saved locally
-- ✅ **Menu Bar Behavior**: Proper show/hide and click handling
-
-## 📋 Next Steps for App Store Submission
-
-### 1. App Store Connect Setup
-1. **Create App Record**:
-   - Bundle ID: `com.attachdesign.markto`
-   - App Name: "MarkTo"
-   - Category: Productivity
-   - Age Rating: 4+ (No objectionable content)
-
-2. **App Information**:
-   - **Description**: "MarkTo is a lightweight macOS menu bar app for quickly converting Markdown text to Rich Text Format (RTF). Simply paste your Markdown, click convert, and the RTF is automatically copied to your clipboard."
-   - **Keywords**: markdown, rtf, converter, menubar, productivity, text, formatting
-   - **Support URL**: Your support website
-   - **Marketing URL**: Your product website (optional)
-
-3. **Pricing**: Free (recommended for initial launch)
-
-### 2. Required Assets
-1. **App Icon**: Already configured - verify all sizes in Assets.xcassets
-2. **Screenshots**: Create screenshots showing:
-   - Menu bar integration
-   - Markdown input window
-   - Settings panel
-   - Conversion process
-3. **App Preview** (optional): Short video demonstration
-
-### 3. Distribution Build
-```bash
-# Create archive for App Store submission
-xcodebuild -project MarkTo.xcodeproj -scheme MarkTo -configuration Release archive -archivePath ./MarkTo.xcarchive
-
-# Export for App Store
-xcodebuild -exportArchive -archivePath ./MarkTo.xcarchive -exportPath ./AppStoreExport -exportOptionsPlist ExportOptions.plist
-```
-
-### 4. Pre-Submission Testing
-- ✅ Test on clean macOS installation
-- ✅ Verify all menu bar functions work
-- ✅ Test Markdown conversion accuracy
-- ✅ Confirm privacy compliance
-- ✅ Validate app sandbox restrictions
-
-### 5. Submission Checklist
-- [ ] Upload build via Xcode or Transporter
-- [ ] Complete App Store Connect metadata
-- [ ] Add screenshots and descriptions
-- [ ] Submit for review
-
-## 🔧 Technical Specifications
-
-**Minimum macOS Version**: 13.0 (Ventura)
-**Architecture**: Apple Silicon (arm64) and Intel (x86_64)
-**Size**: ~2-3 MB (estimated)
-**Dependencies**: None (uses system frameworks only)
-**Sandbox**: Full App Store sandbox compliance
-**Network**: No network access required
-
-## 📞 Support Information
-
-**Developer**: Attach Design
-**Privacy Policy**: See `PRIVACY_POLICY.md`
-**Contact**: [Your support email]
-**Version**: 1.0.1 (Bug fixes and improvements)
-
----
-
-Your app is now fully prepared for Mac App Store submission! All technical requirements are met and the build system is properly configured for distribution.
+The [release workflow](../.github/workflows/release.yml) covers the Developer ID DMG distributed through GitHub Releases.
