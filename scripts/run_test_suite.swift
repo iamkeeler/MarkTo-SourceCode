@@ -65,17 +65,10 @@ struct TestRunner {
             let reloadedPrefs2 = AppPreferences(userDefaults: defaults, appliesSystemChanges: false)
             assert(reloadedPrefs2.hideDockIcon == true, "Reloaded instance has hideDockIcon = true")
 
-            // Dynamic version formatting test
-            func formatVersion(from dict: [String: Any]?) -> String {
-                let version = dict?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-                let build = dict?["CFBundleVersion"] as? String ?? ""
-                return build.isEmpty ? version : "\(version) (\(build))"
-            }
-
-            assert(formatVersion(from: ["CFBundleShortVersionString": "1.0.3", "CFBundleVersion": "12"]) == "1.0.3 (12)", "Formats full version + build")
-            assert(formatVersion(from: ["CFBundleShortVersionString": "1.0.3"]) == "1.0.3", "Formats version without build")
-            assert(formatVersion(from: [:]) == "1.0.0", "Fallback for empty dictionary")
-            assert(formatVersion(from: nil) == "1.0.0", "Fallback for nil dictionary")
+            assert(AppVersion.displayName(from: ["CFBundleShortVersionString": "1.0.3", "CFBundleVersion": "12"]) == "1.0.3 (12)", "Formats full version + build")
+            assert(AppVersion.displayName(from: ["CFBundleShortVersionString": "1.0.3"]) == "1.0.3", "Formats version without build")
+            assert(AppVersion.displayName(from: [:]) == "1.0.0", "Fallback for empty dictionary")
+            assert(AppVersion.displayName(from: nil) == "1.0.0", "Fallback for nil dictionary")
 
             defaults.removePersistentDomain(forName: suiteName)
         }
@@ -260,7 +253,9 @@ struct TestRunner {
             )
             if case .success(let attr) = customizedConverter.convertToRTF("Customized body") {
                 let font = attr.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                let style = attr.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
                 assert(font?.pointSize == 19, "Formatting preferences affect converted body text")
+                assert(style?.lineSpacing == 9.5, "Plain paragraphs honor custom line spacing")
             } else {
                 assert(false, "Customized formatting converted successfully")
             }
@@ -282,6 +277,32 @@ struct TestRunner {
             } else {
                 assert(false, "Inline code converted successfully")
             }
+
+            let fidelitySource = #"`C:\Users\name` [Guide](https://example.com/docs/foo_bar_baz)"#
+            let attributed = try converter.convertToRTF(fidelitySource).get()
+            let rtfData = try attributed.data(
+                from: NSRange(location: 0, length: attributed.length),
+                documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+            )
+            let reopened = try NSAttributedString(
+                data: rtfData,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            )
+            assert(reopened.string.contains(#"C:\Users\name"#), "RTF round trip preserves literal code")
+            let guideRange = (reopened.string as NSString).range(of: "Guide")
+            if guideRange.location != NSNotFound {
+                let link = reopened.attribute(.link, at: guideRange.location, effectiveRange: nil)
+                let destination = (link as? URL)?.absoluteString ?? (link as? String)
+                assert(destination == "https://example.com/docs/foo_bar_baz", "RTF round trip preserves the link destination")
+            } else {
+                assert(false, "RTF round trip preserves the link label")
+            }
+
+            let lfTable = "| A | B |\n| --- | --- |\n| one | two |"
+            let lfOutput = try converter.convertToRTF(lfTable).get()
+            let crlfOutput = try converter.convertToRTF(lfTable.replacingOccurrences(of: "\n", with: "\r\n")).get()
+            assert(lfOutput.string == crlfOutput.string, "LF and CRLF tables render identically")
 
             // Code blocks
             let codeBlock = """
@@ -419,7 +440,7 @@ struct TestRunner {
             }
 
             assert(conversion.outputURL.lastPathComponent == "Release Notes 2.rtf", "Existing RTF exports are never overwritten")
-            assert(conversion.markdown == markdown, "Converted source is returned for display in the editor")
+            assert(conversion.sourceURL == sourceURL, "File result identifies the converted source")
             assert((try? Data(contentsOf: existingOutputURL)) == Data("existing export".utf8), "Existing export contents are preserved")
 
             let exportedDocument = try NSAttributedString(

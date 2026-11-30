@@ -126,137 +126,44 @@ class ListProcessor {
         return result
     }
     
-    /// Create list continuation (content that follows a list item)
-    func createListContinuation(_ text: String, level: Int, context: ParsingContext) -> NSAttributedString {
-        let content = inlineProcessor.processInlineMarkdown(
-            text.trimmingCharacters(in: .whitespaces),
+    /// Create a continuation aligned with the preceding item's text.
+    func createListContinuation(_ text: String, item: ListContext.ListInfo, context: ParsingContext) -> NSAttributedString {
+        let result = NSMutableAttributedString(attributedString: inlineProcessor.processInlineMarkdown(
+            text,
             baseFont: context.font(for: .listItem),
             codeFont: context.codeFont
-        )
-        let result = NSMutableAttributedString(attributedString: content)
-        
-        // Apply paragraph style that continues the list indentation
-        let paragraphStyle = NSMutableParagraphStyle()
-        let baseIndent: CGFloat = 20.0
-        let hangingIndent: CGFloat = 15.0
-        
-        paragraphStyle.firstLineHeadIndent = CGFloat(level) * baseIndent + hangingIndent
-        paragraphStyle.headIndent = CGFloat(level) * baseIndent + hangingIndent
-        paragraphStyle.tailIndent = 0
-        paragraphStyle.paragraphSpacing = 2.0
-        
-        result.addAttribute(.paragraphStyle, value: paragraphStyle, range: NSRange(location: 0, length: result.length))
-        
+        ))
+
+        let style = NSMutableParagraphStyle()
+        switch item.type {
+        case .unordered, .ordered:
+            style.headIndent = listTextIndent(for: item.level)
+            style.paragraphSpacing = 6
+        case .task:
+            style.headIndent = 20 * CGFloat(item.level + 1)
+            style.paragraphSpacing = 2
+        case .definition:
+            style.headIndent = 20
+        }
+
+        style.firstLineHeadIndent = style.headIndent
+        result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: result.length))
         return result
     }
-    
-    // MARK: - List Detection and Analysis
-    
-    /// Calculate indentation level from line prefix
-    func calculateIndentLevel<S: StringProtocol>(_ prefix: S) -> Int {
-        // Count leading whitespace - support both spaces and tabs
-        let spaces = prefix.filter { $0 == " " }.count
-        let tabs = prefix.filter { $0 == "\t" }.count
-        
-        // More flexible indentation handling for real-world content
-        if spaces > 0 {
-            // Level 0: 0-1 spaces
-            // Level 1: 2-5 spaces  
-            // Level 2: 6+ spaces
-            if spaces <= 1 {
-                return 0
-            } else if spaces <= 5 {
-                return 1
-            } else {
-                return 2 + (spaces - 6) / 4  // Additional levels every 4 spaces beyond 6
-            }
+
+    /// Measure Markdown indentation with four-column tab stops.
+    static func columnWidth(of text: some StringProtocol) -> Int {
+        var column = 0
+        for character in text {
+            column += character == "\t" ? 4 - column % 4 : 1
         }
-        
-        // Tab-based indentation: 1 tab = 1 level
-        return tabs
+        return column
     }
-    
-    /// Check if line is a continuation of current list
-    func isListContinuation(_ line: String, listContext: ListContext) -> Bool {
-        if !listContext.isInList { return false }
-        
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        
-        // Empty lines are allowed in lists (handled elsewhere)
-        if trimmed.isEmpty { return false }
-        
-        // Lines that start with significant whitespace and aren't new list items are continuations
-        if line.hasPrefix("  ") || line.hasPrefix("\t") {
-            // Make sure it's not a new list item
-            let range = NSRange(location: 0, length: (trimmed as NSString).length)
-            let isNewUnorderedList = ParsingContext.unorderedListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-            let isNewOrderedList = ParsingContext.orderedListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-            let isTaskList = ParsingContext.taskListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-            
-            if !isNewUnorderedList && !isNewOrderedList && !isTaskList {
-                return true
-            }
-        }
-        
-        // Special case: lines that are clearly part of structured content
-        // Even without leading whitespace, some patterns indicate continuation
-        if trimmed.hasPrefix("**") && (trimmed.contains(":**") || trimmed.contains(":** ")) {
-            // Pattern like "**Problem:** text" or "**Goal:** text"
-            return true
-        }
-        
-        // Another common pattern: lines that start with "- **" (sub-bullets with bold text)
-        if trimmed.hasPrefix("- **") {
-            return false // This is actually a new list item, not a continuation
-        }
-        
-        // If we're in a list and this line has reasonable indentation but isn't a new list item
-        // and the previous line was a list item, this is likely a continuation
-        if listContext.lastWasListItem {
-            let leadingSpaces = line.prefix(while: { $0 == " " }).count
-            let leadingTabs = line.prefix(while: { $0 == "\t" }).count
-            
-            // If there's some indentation and it's not a clearly new item, treat as continuation
-            if (leadingSpaces >= 2 || leadingTabs >= 1) && !isNewListItem(trimmed) {
-                return true
-            }
-        }
-        
-        return false
+
+    private func listTextIndent(for level: Int) -> CGFloat {
+        28 * CGFloat(level + 1)
     }
-    
-    /// Check if trimmed line represents a new list item
-    private func isNewListItem(_ trimmed: String) -> Bool {
-        let range = NSRange(location: 0, length: (trimmed as NSString).length)
-        let isUnordered = ParsingContext.unorderedListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-        let isOrdered = ParsingContext.orderedListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-        let isTask = ParsingContext.taskListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) != nil
-        let isDefinition = trimmed.hasPrefix(": ")
-        
-        return isUnordered || isOrdered || isTask || isDefinition
-    }
-    
-    /// Get appropriate list level from line content
-    func getListLevel(_ line: String) -> Int {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        let nsTrimmed = trimmed as NSString
-        let range = NSRange(location: 0, length: nsTrimmed.length)
-        
-        // Find the list marker and calculate indent level
-        if let match = ParsingContext.anyListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) {
-            let prefix = nsTrimmed.substring(with: match.range)
-            return calculateIndentLevel(prefix)
-        }
-        
-        // For task lists
-        if let match = ParsingContext.taskListTrimmedPattern.firstMatch(in: trimmed, options: [], range: range) {
-            let prefix = nsTrimmed.substring(with: match.range)
-            return calculateIndentLevel(prefix)
-        }
-        
-        return 0
-    }
-    
+
     // MARK: - MS Word Compatibility Methods
     
     /// Get or create a unique list identifier for this list level and type
@@ -293,8 +200,7 @@ class ListProcessor {
         paragraphStyle.tabStops = []
         
         // Set up proper indentation for the list level
-        let baseIndent: CGFloat = 28.0  // Standard Word list indent
-        let levelIndent = baseIndent * CGFloat(level + 1)
+        let levelIndent = listTextIndent(for: level)
         
         // Configure indentation with hanging indent for the marker
         paragraphStyle.firstLineHeadIndent = levelIndent - 18.0  // Hanging indent for marker

@@ -131,7 +131,7 @@ final class EndToEndPasteConversionTests: XCTestCase {
         }
 
         XCTAssertEqual(conversion.outputURL.lastPathComponent, "Release Notes 2.rtf")
-        XCTAssertEqual(conversion.markdown, "# Release Notes\n\n**Ready** for launch.")
+        XCTAssertEqual(conversion.sourceURL, sourceURL)
         XCTAssertEqual(try Data(contentsOf: existingOutputURL), Data("existing export".utf8))
 
         let exportedDocument = try NSAttributedString(
@@ -141,6 +141,105 @@ final class EndToEndPasteConversionTests: XCTestCase {
         )
         XCTAssertTrue(exportedDocument.string.contains("Release Notes"))
         XCTAssertTrue(exportedDocument.string.contains("Ready"))
+    }
+
+    func testMarkdownFileExportPromptsForWritableDestination() async throws {
+        try await withReadOnlyMarkdownFile { sourceURL, destination in
+            let coordinator = MarkdownFileExportCoordinator { document, existingDestination in
+                XCTAssertEqual(document.sourceURL, sourceURL)
+                XCTAssertNil(existingDestination)
+                XCTAssertEqual(document.suggestedDestination.lastPathComponent, "Read Only.rtf")
+                return destination
+            }
+            let completed = XCTestExpectation(description: "Exported to the chosen destination")
+
+            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
+                XCTAssertTrue(isSuccess)
+                XCTAssertEqual(message, "Created Export.rtf")
+                completed.fulfill()
+                return true
+            }
+
+            let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+            XCTAssertEqual(result, .completed)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: sourceURL.deletingPathExtension().appendingPathExtension("rtf").path))
+            let exportedDocument = try NSAttributedString(
+                url: destination,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            )
+            XCTAssertTrue(exportedDocument.string.contains("Read Only"))
+        }
+    }
+
+    func testMarkdownFileExportCanCancelDestinationSelection() async throws {
+        try await withReadOnlyMarkdownFile { sourceURL, destination in
+            let coordinator = MarkdownFileExportCoordinator { document, existingDestination in
+                XCTAssertEqual(document.sourceURL, sourceURL)
+                XCTAssertNil(existingDestination)
+                return nil
+            }
+            let completed = XCTestExpectation(description: "Canceled export was reported")
+
+            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
+                XCTAssertFalse(isSuccess)
+                XCTAssertEqual(message, "Export canceled")
+                completed.fulfill()
+                return true
+            }
+
+            let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+            XCTAssertEqual(result, .completed)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: sourceURL.deletingPathExtension().appendingPathExtension("rtf").path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        }
+    }
+
+    func testMarkdownFileExportRetriesAnExistingChosenDestination() async throws {
+        try await withReadOnlyMarkdownFile { sourceURL, destination in
+            let originalContents = Data("existing export".utf8)
+            try originalContents.write(to: destination)
+            let alternateDestination = destination.deletingLastPathComponent().appendingPathComponent("Export 2.rtf")
+            let coordinator = MarkdownFileExportCoordinator { _, existingDestination in
+                if let existingDestination {
+                    XCTAssertEqual(existingDestination, destination)
+                    return alternateDestination
+                }
+                return destination
+            }
+            let completed = XCTestExpectation(description: "Exported after choosing a different name")
+
+            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
+                XCTAssertTrue(isSuccess)
+                XCTAssertEqual(message, "Created Export 2.rtf")
+                completed.fulfill()
+                return true
+            }
+
+            let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+            XCTAssertEqual(result, .completed)
+            XCTAssertEqual(try Data(contentsOf: destination), originalContents)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: alternateDestination.path))
+        }
+    }
+
+    private func withReadOnlyMarkdownFile(
+        _ work: (URL, URL) async throws -> Void
+    ) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MarkToFileExport-\(UUID().uuidString)", isDirectory: true)
+        let readOnlyDirectory = directory.appendingPathComponent("Source", isDirectory: true)
+        try FileManager.default.createDirectory(at: readOnlyDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnlyDirectory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        let sourceURL = readOnlyDirectory.appendingPathComponent("Read Only.markdown")
+        let destination = directory.appendingPathComponent("Export.rtf")
+        try "# Read Only".write(to: sourceURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readOnlyDirectory.path)
+        try await work(sourceURL, destination)
     }
 
     func testMarkdownFileConversionRejectsUnsupportedFiles() {

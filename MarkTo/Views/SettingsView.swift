@@ -8,12 +8,6 @@ struct SettingsView: View {
     @EnvironmentObject private var appSettings: AppPreferences
     @State private var navigationPath = NavigationPath()
 
-    private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? version : "\(version) (\(build))"
-    }
-
     var body: some View {
         NavigationStack(path: $navigationPath) {
             Form {
@@ -180,7 +174,7 @@ struct SettingsView: View {
                 Section {
                     // App Info
                     LabeledContent("Version") {
-                        Text(appVersion)
+                        Text(AppVersion.displayName())
                             .foregroundStyle(.secondary)
                     }
 
@@ -253,7 +247,7 @@ struct SettingsView: View {
                     // Contributing Link
                     LabeledContent("Contributing") {
                         Button("Contribute") {
-                            if let url = URL(string: "https://github.com/iamkeeler/MarkTo-SourceCode/blob/main/CONTRIBUTING.md") {
+                            if let url = URL(string: "https://github.com/iamkeeler/MarkTo-SourceCode/blob/main/docs/CONTRIBUTING.md") {
                                 NSWorkspace.shared.open(url)
                             }
                         }

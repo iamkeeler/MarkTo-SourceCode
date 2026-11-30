@@ -142,30 +142,23 @@ final class AppPreferencesTests: XCTestCase {
     }
 
     func testDynamicVersionFormatting() {
-        // Test version formatting helper with mock dictionary
-        func formatVersion(from dict: [String: Any]?) -> String {
-            let version = dict?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-            let build = dict?["CFBundleVersion"] as? String ?? ""
-            return build.isEmpty ? version : "\(version) (\(build))"
-        }
-
         // Full info dictionary
         let fullDict: [String: Any] = [
             "CFBundleShortVersionString": "1.0.3",
             "CFBundleVersion": "12"
         ]
-        XCTAssertEqual(formatVersion(from: fullDict), "1.0.3 (12)")
+        XCTAssertEqual(AppVersion.displayName(from: fullDict), "1.0.3 (12)")
 
         // Missing build number
         let noBuildDict: [String: Any] = [
             "CFBundleShortVersionString": "1.0.2"
         ]
-        XCTAssertEqual(formatVersion(from: noBuildDict), "1.0.2")
+        XCTAssertEqual(AppVersion.displayName(from: noBuildDict), "1.0.2")
 
         // Empty dictionary fallback
-        XCTAssertEqual(formatVersion(from: [:]), "1.0.0")
+        XCTAssertEqual(AppVersion.displayName(from: [:]), "1.0.0")
 
         // Nil dictionary fallback
-        XCTAssertEqual(formatVersion(from: nil), "1.0.0")
+        XCTAssertEqual(AppVersion.displayName(from: nil), "1.0.0")
     }
 }

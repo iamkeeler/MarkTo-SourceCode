@@ -21,6 +21,7 @@ final class TableProcessor {
     }
 
     private let inlineProcessor: InlineProcessor
+    private static let escapedPipe = try! NSRegularExpression(pattern: #"(\\\\)|\\(\|)"#)
 
     init(inlineProcessor: InlineProcessor) {
         self.inlineProcessor = inlineProcessor
@@ -31,7 +32,8 @@ final class TableProcessor {
     func isTableRow(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("|") || trimmed.hasSuffix("|") else { return false }
-        return unescapedPipeCount(in: trimmed) >= 2
+        let delimiters = pipePositions(in: trimmed)
+        return delimiters.count >= 2 && (delimiters.first == trimmed.startIndex || delimiters.last == trimmed.indices.last)
     }
 
     func parseTable(
@@ -88,32 +90,32 @@ final class TableProcessor {
     }
 
     private func parseTableRow(_ line: String) -> [String] {
-        var trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasPrefix("|") { trimmed.removeFirst() }
-        if trimmed.hasSuffix("|") { trimmed.removeLast() }
-
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        let delimiters = pipePositions(in: trimmed)
+        var start = trimmed.startIndex
         var cells: [String] = []
-        var current = ""
-        var isEscaped = false
 
-        for character in trimmed {
-            if isEscaped {
-                current.append(character)
-                isEscaped = false
-            } else if character == "\\" {
-                isEscaped = true
-            } else if character == "|" {
-                cells.append(current.trimmingCharacters(in: .whitespaces))
-                current = ""
-            } else {
-                current.append(character)
+        for delimiter in delimiters {
+            if delimiter != trimmed.startIndex {
+                cells.append(renderableCell(trimmed[start..<delimiter]))
             }
+            start = trimmed.index(after: delimiter)
         }
-
-        if isEscaped { current.append("\\") }
-        cells.append(current.trimmingCharacters(in: .whitespaces))
+        if start < trimmed.endIndex || delimiters.isEmpty {
+            cells.append(renderableCell(trimmed[start...]))
+        }
         return cells
     }
+
+    private func renderableCell(_ text: Substring) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        return Self.escapedPipe.stringByReplacingMatches(
+            in: trimmed,
+            range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed),
+            withTemplate: "$1$2"
+        )
+    }
+
     private func renderTable(_ table: TableData, context: ParsingContext) -> NSAttributedString {
         guard table.maxColumns > 0 else { return NSAttributedString() }
 
@@ -220,20 +222,20 @@ final class TableProcessor {
         ))
     }
 
-    private func unescapedPipeCount(in line: String) -> Int {
-        var count = 0
+    private func pipePositions(in line: String) -> [String.Index] {
+        var positions: [String.Index] = []
         var isEscaped = false
 
-        for character in line {
+        for index in line.indices {
             if isEscaped {
                 isEscaped = false
-            } else if character == "\\" {
+            } else if line[index] == "\\" {
                 isEscaped = true
-            } else if character == "|" {
-                count += 1
+            } else if line[index] == "|" {
+                positions.append(index)
             }
         }
 
-        return count
+        return positions
     }
 }

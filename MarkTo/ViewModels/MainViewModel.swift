@@ -7,10 +7,6 @@ private struct ConversionOutcome: @unchecked Sendable {
     let processingTime: TimeInterval
 }
 
-private struct FileConversionOutcome: @unchecked Sendable {
-    let result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
-}
-
 @MainActor
 final class MainViewModel: ObservableObject {
     @Published var markdownText: String = "" {
@@ -63,53 +59,6 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    func loadFile(at url: URL) {
-        let hasSecurityScope = url.startAccessingSecurityScopedResource()
-        defer {
-            if hasSecurityScope {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        do {
-            markdownText = try String(contentsOf: url, encoding: .utf8)
-            showStatus("Loaded \(url.lastPathComponent)", isSuccess: true)
-        } catch {
-            showStatus("Could not open \(url.lastPathComponent)", isSuccess: false)
-        }
-    }
-
-    func convertMarkdownFile(at url: URL) {
-        guard MarkdownFileConverter.supports(url) else {
-            showStatus("Drop a .md or .markdown file", isSuccess: false)
-            return
-        }
-
-        isConverting = true
-        clearStatus()
-
-        let converter = MarkdownFileConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
-
-        conversionTask?.cancel()
-        conversionTask = Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
-                FileConversionOutcome(result: converter.convertFile(at: url))
-            }.value
-
-            guard !Task.isCancelled else { return }
-            self?.isConverting = false
-            self?.handleFileConversionResult(outcome.result)
-        }
-    }
-
-    func handleExternalFileConversion(
-        _ result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
-    ) {
-        handleFileConversionResult(result)
-    }
-
     func clearText() {
         markdownText = ""
         clearStatus()
@@ -131,25 +80,10 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    private func handleFileConversionResult(
-        _ result: Result<MarkdownFileConversionResult, MarkdownFileConversionError>
-    ) {
-        switch result {
-        case .success(let output):
-            markdownText = output.markdown
-            showStatus("Created \(output.outputURL.lastPathComponent)", isSuccess: true)
-        case .failure(let error):
-            showStatus(error.localizedDescription, isSuccess: false)
-        }
-    }
-
     @discardableResult
     private func copyToClipboard(_ attributedString: NSAttributedString) -> Bool {
         let pasteboard = NSPasteboard.general
-        guard let rtfData = try? attributedString.data(
-            from: NSRange(location: 0, length: attributedString.length),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
-        ) else {
+        guard let rtfData = try? attributedString.serializedRTF() else {
             return false
         }
 
@@ -159,7 +93,7 @@ final class MainViewModel: ObservableObject {
         return wroteRTF && wrotePlainText
     }
 
-    private func showStatus(_ message: String, isSuccess: Bool) {
+    func showStatus(_ message: String, isSuccess: Bool) {
         withAnimation(.easeInOut(duration: 0.3)) {
             self.statusMessage = message
             self.isSuccess = isSuccess

@@ -44,6 +44,35 @@ final class UIViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isSuccess, "isSuccess should be false for empty input error")
     }
 
+    func testMarkdownFileExportPreservesEditorDraft() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MarkToEditorDraft-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let sourceURL = directory.appendingPathComponent("Release Notes.md")
+        try "# Release Notes".write(to: sourceURL, atomically: true, encoding: .utf8)
+        let viewModel = MainViewModel()
+        viewModel.markdownText = "# Draft in progress"
+
+        let coordinator = MarkdownFileExportCoordinator { _, _ in
+            XCTFail("A writable sibling destination should not require a picker")
+            return nil
+        }
+        let completed = XCTestExpectation(description: "Editor received file export status")
+        coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
+            viewModel.showStatus(message, isSuccess: isSuccess)
+            completed.fulfill()
+            return true
+        }
+
+        let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(viewModel.markdownText, "# Draft in progress")
+        XCTAssertEqual(viewModel.statusMessage, "Created Release Notes.rtf")
+        XCTAssertTrue(viewModel.isSuccess)
+    }
+
     // MARK: - FormattingViewModel UI State & Action Tests
 
     func testFormattingViewModelInitialState() {

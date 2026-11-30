@@ -80,18 +80,36 @@ final class MarkdownConverter: @unchecked Sendable {
     ///   - options: Additional processing options
     /// - Returns: Result containing NSAttributedString or error
     func convertToRTF(_ markdown: String, options: ConversionOptions) -> Result<NSAttributedString, MarkdownConversionError> {
-        var processedMarkdown = markdown
-        
-        // Pre-process based on options
-        if options.normalizeWhitespace {
-            processedMarkdown = normalizeWhitespace(processedMarkdown)
+        guard options.normalizeWhitespace || options.removeTrailingWhitespace else {
+            return convertToRTF(markdown)
         }
-        
-        if options.removeTrailingWhitespace {
-            processedMarkdown = removeTrailingWhitespace(processedMarkdown)
+
+        let lines = MarkdownParser.lines(in: markdown)
+        var processedLines: [String] = []
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            if let fence = MarkdownFence(line),
+               let endIndex = lines.indices.dropFirst(index + 1).first(where: { fence.closes(with: lines[$0]) }) {
+                processedLines.append(contentsOf: lines[index...endIndex])
+                index = endIndex + 1
+                continue
+            }
+
+            let indentation = line.prefix(while: \.isWhitespace)
+            var content = String(line.dropFirst(indentation.count))
+            if options.removeTrailingWhitespace {
+                content = content.trimmingCharacters(in: .whitespaces)
+            }
+            if options.normalizeWhitespace {
+                content = content.replacingOccurrences(of: #" {2,}"#, with: " ", options: .regularExpression)
+            }
+
+            processedLines.append(String(indentation) + content)
+            index += 1
         }
-        
-        return convertToRTF(processedMarkdown)
+
+        return convertToRTF(processedLines.joined(separator: "\n"))
     }
     
     // MARK: - Conversion Options
@@ -106,18 +124,5 @@ final class MarkdownConverter: @unchecked Sendable {
             removeTrailingWhitespace: true,
             preserveCodeBlockLanguages: false
         )
-    }
-    
-    // MARK: - Utility Methods
-    
-    private func normalizeWhitespace(_ text: String) -> String {
-        // Convert multiple spaces to single spaces (except in code blocks)
-        return text.replacingOccurrences(of: #" {2,}"#, with: " ", options: .regularExpression)
-    }
-    
-    private func removeTrailingWhitespace(_ text: String) -> String {
-        let lines = text.components(separatedBy: .newlines)
-        let trimmedLines = lines.map { $0.trimmingCharacters(in: .whitespaces) }
-        return trimmedLines.joined(separator: "\n")
     }
 }

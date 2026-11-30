@@ -1,16 +1,29 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
 struct ContentView: View {
-    @StateObject private var viewModel = MainViewModel()
+    @StateObject private var viewModel: MainViewModel
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
-    var isMenuBar: Bool = false
-    var onOpenSettings: (() -> Void)? = nil
-    var popoverArrowOffset: CGFloat = 0
+    var isMenuBar: Bool
+    var onOpenSettings: (() -> Void)?
+    var popoverArrowOffset: CGFloat
 
     @State private var isHoveringSettings = false
     @State private var isFileDropTargeted = false
+
+    init(
+        viewModel: MainViewModel? = nil,
+        isMenuBar: Bool = false,
+        onOpenSettings: (() -> Void)? = nil,
+        popoverArrowOffset: CGFloat = 0
+    ) {
+        _viewModel = StateObject(wrappedValue: viewModel ?? MainViewModel())
+        self.isMenuBar = isMenuBar
+        self.onOpenSettings = onOpenSettings
+        self.popoverArrowOffset = popoverArrowOffset
+    }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -29,12 +42,6 @@ struct ContentView: View {
         .mask { containerMask }
         .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
         .overlay { fileDropOverlay }
-        .onReceive(NotificationCenter.default.publisher(for: .markdownFileConversionCompleted)) { notification in
-            guard let result = notification.userInfo?["result"] as? Result<MarkdownFileConversionResult, MarkdownFileConversionError> else {
-                return
-            }
-            viewModel.handleExternalFileConversion(result)
-        }
     }
 
     private var editorSection: some View {
@@ -76,7 +83,7 @@ struct ContentView: View {
                 // drop here as well as on the enclosing surface so it becomes an export.
                 .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
 
-            Text("Drop a .md file here to create a sibling RTF document")
+            Text("Drop a Markdown file here to export it as RTF")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
@@ -193,8 +200,6 @@ struct ContentView: View {
                             .font(.system(size: 28, weight: .medium))
                         Text("Convert Markdown File")
                             .font(.headline)
-                        Text("Creates an RTF beside the source file")
-                            .font(.subheadline)
                     }
                     .foregroundStyle(.tint)
                 }
@@ -214,9 +219,21 @@ struct ContentView: View {
             return false
         }
 
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+        let window = NSApp.orderedWindows.first { window in
+            window.isVisible && !window.isMiniaturized &&
+                (isMenuBar ? window is PopoverWindow : window.title == "MarkTo")
+        }
+        let showInline: MarkdownFileExportCoordinator.InlineStatus = { [weak viewModel, weak window] message, isSuccess in
+            guard let viewModel, let window, window.isVisible, !window.isMiniaturized else { return false }
+            viewModel.showStatus(message, isSuccess: isSuccess)
+            return true
+        }
+
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
             let url: URL?
-            if let itemURL = item as? URL {
+            if error != nil {
+                url = nil
+            } else if let itemURL = item as? URL {
                 url = itemURL
             } else if let data = item as? Data {
                 url = URL(dataRepresentation: data, relativeTo: nil)
@@ -224,9 +241,13 @@ struct ContentView: View {
                 url = nil
             }
 
-            guard let url else { return }
             Task { @MainActor in
-                viewModel.convertMarkdownFile(at: url)
+                let coordinator = MarkdownFileExportCoordinator.shared
+                if let url {
+                    coordinator.exportFiles(at: [url], showInline: showInline)
+                } else {
+                    coordinator.reportUnreadableDrop(showInline: showInline)
+                }
             }
         }
         return true

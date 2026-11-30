@@ -6,24 +6,35 @@ import AppKit
 final class InlineProcessor {
     private struct ProtectedSpan {
         let token: String
-        let content: String
+        let replacement: Replacement
+    }
+
+    private enum Replacement {
+        case literal(String)
+        case code(String)
+        case link(label: String, destination: String)
+        case rendered(NSAttributedString)
     }
 
     private let formatting: FormattingSnapshot
     
     // Pre-compiled patterns for performance - using safe, simple patterns
-    private static let escapePattern = try! NSRegularExpression(pattern: #"\\(.)"#)
+    private static let literalPattern = try! NSRegularExpression(
+        pattern: ##"\\([!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])|`([^`]+)`"##
+    )
     private static let boldPattern = try! NSRegularExpression(pattern: #"\*\*(.*?)\*\*"#)
     private static let boldUnderscorePattern = try! NSRegularExpression(pattern: #"__(.*?)__"#)
     private static let italicPattern = try! NSRegularExpression(pattern: #"\*(.*?)\*"#)
     private static let italicUnderscorePattern = try! NSRegularExpression(pattern: #"_(.*?)_"#)
-    private static let codePattern = try! NSRegularExpression(pattern: #"`([^`]+)`"#)
     private static let strikethroughPattern = try! NSRegularExpression(pattern: #"~~(.*?)~~"#)
-    private static let linkPattern = try! NSRegularExpression(pattern: #"\[([^\]]+)\]\(([^)]+)\)"#)
-    private static let autoLinkPattern = try! NSRegularExpression(pattern: #"<(https?://[^>]+|[^@\s]+@[^@\s]+\.[^@\s]+)>"#)
-    private static let bareURLPattern = try! NSRegularExpression(pattern: #"\b(https?://[^\s<>"`{}\\]{1,100})\b"#)
+    private static let referencePattern = try! NSRegularExpression(
+        pattern: #"(!?)\[([^\[\]]*)\]\(|<(https?://[^\s<>]+|[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>"#
+    )
+    private static let bareURLPattern = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])https?://[^\s<>"“”‘’`{}\\\uE000\uE001]+"#)
+    private static let emphasisDelimiters = ["**", "__", "~~", "*", "_"]
+    private static let urlTrailingPunctuation = ".,!?;:"
     private static let emojiPattern = try! NSRegularExpression(pattern: #":([a-zA-Z0-9_+-]{1,32}):"#)
-    private static let imagePattern = try! NSRegularExpression(pattern: #"!\[([^\]]*)\]\(([^)]+)\)"#)
+    private static let markupCharacters = CharacterSet(charactersIn: "\\`*_~[<:")
 
     init(formatting: FormattingSnapshot = .defaults) {
         self.formatting = formatting
@@ -36,26 +47,41 @@ final class InlineProcessor {
     ///   - codeFont: Font to use for code spans
     /// - Returns: NSAttributedString with applied formatting
     func processInlineMarkdown(_ text: String, baseFont: NSFont, codeFont: NSFont) -> NSAttributedString {
-        // Protect escaped punctuation and code before running patterns that
-        // would otherwise interpret their contents as Markdown.
-        let escaped = protectMatches(in: text, pattern: Self.escapePattern, prefix: "ESC")
-        let code = protectMatches(in: escaped.text, pattern: Self.codePattern, prefix: "CODE")
-        let result = NSMutableAttributedString(string: code.text, attributes: [.font: baseFont])
-        
-        // Process in specific order to handle overlapping patterns correctly
+        guard text.rangeOfCharacter(from: Self.markupCharacters) != nil else {
+            return NSAttributedString(string: text, attributes: [.font: baseFont])
+        }
+
+        // Scan escapes and code together so escaped delimiters stay literal
+        // and backslashes inside code go straight through to the output.
+        let literals = protectMatches(in: text, pattern: Self.literalPattern) { source, match, _ in
+            let escapeRange = match.range(at: 1)
+            if escapeRange.location != NSNotFound {
+                return .literal(source.substring(with: escapeRange))
+            }
+            return .code(source.substring(with: match.range(at: 2)))
+        }
+        let references = protectMatches(in: literals.text, pattern: Self.referencePattern) { source, match, range in
+            renderReference(source: source, match: match, range: &range, literals: literals.spans, baseFont: baseFont)
+        }
+        let bareURLs = protectMatches(in: references.text, pattern: Self.bareURLPattern) { source, _, range in
+            let url = trimBareURL(in: source, range: &range)
+            guard range.length > (url.hasPrefix("https://") ? 8 : 7) else { return nil }
+            return .link(label: url, destination: url)
+        }
+        let result = NSMutableAttributedString(string: bareURLs.text, attributes: [.font: baseFont])
+        processEmphasis(in: result, baseFont: baseFont)
+        processEmojis(in: result, baseFont: baseFont)
+
+        restoreSpans(bareURLs.spans, in: result, codeFont: codeFont)
+        restoreSpans(references.spans, in: result, codeFont: codeFont)
+        restoreSpans(literals.spans, in: result, codeFont: codeFont)
+        return result
+    }
+
+    private func processEmphasis(in result: NSMutableAttributedString, baseFont: NSFont) {
         processStrikethrough(in: result, baseFont: baseFont)
         processBold(in: result, baseFont: baseFont)
         processItalic(in: result, baseFont: baseFont)
-        processImages(in: result, baseFont: baseFont)
-        processLinks(in: result, baseFont: baseFont)
-        processAutoLinks(in: result, baseFont: baseFont)
-        processBareURLs(in: result, baseFont: baseFont)
-        processEmojis(in: result, baseFont: baseFont)
-
-        restoreCodeSpans(code.spans, in: result, codeFont: codeFont)
-        restoreLiteralSpans(escaped.spans, in: result, fallbackFont: baseFont)
-        
-        return result
     }
     
     // MARK: - Private Processing Methods
@@ -155,88 +181,121 @@ final class InlineProcessor {
         }
     }
     
-    private func processLinks(in attributedString: NSMutableAttributedString, baseFont: NSFont) {
-        let string = attributedString.string
-        let nsString = string as NSString
-        let range = NSRange(location: 0, length: nsString.length)
-        
-        let matches = Self.linkPattern.matches(in: string, range: range)
-        
-        for match in matches.reversed() {
-            let fullRange = match.range
-            let textRange = match.range(at: 1)
-            let urlRange = match.range(at: 2)
-            
-            let linkText = nsString.substring(with: textRange)
-            let linkURL = nsString.substring(with: urlRange)
-            attributedString.replaceCharacters(in: fullRange, with: NSAttributedString(
-                string: linkText,
+    private func renderReference(
+        source: NSString,
+        match: NSTextCheckingResult,
+        range: inout NSRange,
+        literals: [ProtectedSpan],
+        baseFont: NSFont
+    ) -> Replacement? {
+        let autolink = match.range(at: 3)
+        if autolink.location != NSNotFound {
+            let label = source.substring(with: autolink)
+            let target = restoreDestination(label, literals: literals)
+            let destination = target.hasPrefix("http://") || target.hasPrefix("https://") ? target : "mailto:\(target)"
+            return .link(label: label, destination: destination)
+        }
+
+        let destinationStart = match.range.upperBound
+        guard let destinationEnd = closingParenthesis(in: source, after: destinationStart),
+              destinationEnd > destinationStart else { return nil }
+        range.length = destinationEnd + 1 - range.location
+
+        let label = source.substring(with: match.range(at: 2))
+        if match.range(at: 1).length > 0 {
+            let altText = label.isEmpty ? "Image" : label
+            return .rendered(NSAttributedString(
+                string: "[Image: \(altText)]",
                 attributes: [
-                    .font: baseFont,
-                    .foregroundColor: NSColor.linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .link: linkURL
-                    ]
+                    .font: baseFont.withTraits(.italic),
+                    .foregroundColor: NSColor.secondaryLabelColor
+                ]
             ))
         }
-    }
-    
-    private func processAutoLinks(in attributedString: NSMutableAttributedString, baseFont: NSFont) {
-        let string = attributedString.string
-        let nsString = string as NSString
-        
-        // Safety check: skip processing if string is too long to prevent hangs
-        guard string.count < 10000 else { return }
-        
-        let range = NSRange(location: 0, length: nsString.length)
-        
-        let matches = Self.autoLinkPattern.matches(in: string, range: range)
-        
-        for match in matches.reversed() {
-            let fullRange = match.range
-            let urlRange = match.range(at: 1)
-            
-            let url = nsString.substring(with: urlRange)
-            attributedString.replaceCharacters(in: fullRange, with: NSAttributedString(
-                string: url,
-                attributes: [
-                    .font: baseFont,
-                    .foregroundColor: NSColor.linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .link: url
-                    ]
-            ))
+
+        guard !label.isEmpty else { return nil }
+        let destinationRange = NSRange(location: destinationStart, length: destinationEnd - destinationStart)
+        let destination = restoreDestination(source.substring(with: destinationRange), literals: literals)
+        let result = NSMutableAttributedString(string: label)
+        let labelRange = NSRange(location: 0, length: result.length)
+        if Self.bareURLPattern.firstMatch(in: label, range: labelRange)?.range != labelRange {
+            processEmphasis(in: result, baseFont: baseFont)
+            processEmojis(in: result, baseFont: baseFont)
         }
+        result.addAttributes(linkAttributes(for: destination), range: NSRange(location: 0, length: result.length))
+        return .rendered(result)
     }
-    
-    private func processBareURLs(in attributedString: NSMutableAttributedString, baseFont: NSFont) {
-        let string = attributedString.string
-        let nsString = string as NSString
-        
-        // Safety check: skip processing if string is too long to prevent hangs
-        guard string.count < 10000 else { return }
-        
-        let range = NSRange(location: 0, length: nsString.length)
-        
-        let matches = Self.bareURLPattern.matches(in: string, range: range)
-        
-        for match in matches.reversed() {
-            let fullRange = match.range
-            let urlRange = match.range(at: 1)
-            
-            let url = nsString.substring(with: urlRange)
-            attributedString.replaceCharacters(in: fullRange, with: NSAttributedString(
-                string: url,
-                attributes: [
-                    .font: baseFont,
-                    .foregroundColor: NSColor.linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .link: url
-                    ]
-            ))
+
+    private func closingParenthesis(in source: NSString, after start: Int) -> Int? {
+        var depth = 0
+        for index in start..<source.length {
+            switch source.character(at: index) {
+            case 0x28: // (
+                depth += 1
+            case 0x29: // )
+                if depth == 0 { return index }
+                depth -= 1
+            default:
+                break
+            }
         }
+        return nil
+    }
+
+    private func linkAttributes(for destination: String) -> [NSAttributedString.Key: Any] {
+        [
+            .foregroundColor: NSColor.linkColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .link: destination
+        ]
     }
     
+    private func trimBareURL(in source: NSString, range: inout NSRange) -> String {
+        var url = source.substring(with: range)[...]
+        var parentheses = 0
+        var brackets = 0
+        for character in url {
+            switch character {
+            case "(": parentheses += 1
+            case ")": parentheses -= 1
+            case "[": brackets += 1
+            case "]": brackets -= 1
+            default: break
+            }
+        }
+
+        let prefix = source.substring(to: range.location)
+        let opener = Self.emphasisDelimiters.first { delimiter in
+            guard let opening = prefix.range(of: delimiter, options: .backwards) else { return false }
+            let before = prefix[..<opening.lowerBound].last
+            let after = prefix[opening.upperBound...].first
+            return before.map { $0.isWhitespace || "([{".contains($0) } ?? true
+                ? after?.isWhitespace != true
+                : false
+        }
+        var removedDelimiter = false
+
+        while let last = url.last {
+            if last == ")" && parentheses < 0 {
+                parentheses += 1
+            } else if last == "]" && brackets < 0 {
+                brackets += 1
+            } else if Self.urlTrailingPunctuation.contains(last) || (last == "'" && prefix.hasSuffix("'")) {
+                // A sentence delimiter or punctuation just inside a closing bracket.
+            } else if let opener, !removedDelimiter, url.hasSuffix(opener) {
+                url.removeLast(opener.count)
+                removedDelimiter = true
+                continue
+            } else {
+                break
+            }
+            url.removeLast()
+        }
+
+        range.length = url.utf16.count
+        return String(url)
+    }
+
     private func processEmojis(in attributedString: NSMutableAttributedString, baseFont: NSFont) {
         let string = attributedString.string
         let nsString = string as NSString
@@ -273,61 +332,43 @@ final class InlineProcessor {
         }
     }
     
-    private func processImages(in attributedString: NSMutableAttributedString, baseFont: NSFont) {
-        let string = attributedString.string
-        let nsString = string as NSString
-        let range = NSRange(location: 0, length: nsString.length)
-        
-        let matches = Self.imagePattern.matches(in: string, range: range)
-        guard !matches.isEmpty else { return }
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: baseFont.withTraits(.italic),
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]
-        
-        for match in matches.reversed() {
-            let fullRange = match.range
-            let altRange = match.range(at: 1)
-            
-            let altText = nsString.substring(with: altRange)
-            let placeholder = altText.isEmpty ? "Image" : altText
-                
-            // For RTF, represent images as styled text placeholders
-            attributedString.replaceCharacters(in: fullRange, with: NSAttributedString(
-                string: "[Image: \(placeholder)]",
-                attributes: attributes
-            ))
-        }
-    }
-    
-    // MARK: - Escape Sequence Processing
+    // MARK: - Protected Inline Spans
     
     private func protectMatches(
         in text: String,
         pattern: NSRegularExpression,
-        prefix: String
+        replacement: (NSString, NSTextCheckingResult, inout NSRange) -> Replacement?
     ) -> (text: String, spans: [ProtectedSpan]) {
         let source = text as NSString
-        let mutable = NSMutableString(string: text)
         let matches = pattern.matches(
             in: text,
             range: NSRange(location: 0, length: source.length)
         )
+        guard !matches.isEmpty else { return (text, []) }
+        let mutable = NSMutableString(string: text)
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var spans: [ProtectedSpan] = []
+        var ranges: [NSRange] = []
+        var previousEnd = 0
 
-        for (index, match) in matches.reversed().enumerated() {
-            let token = "\u{E000}\(prefix)\(nonce)X\(index)\u{E001}"
-            let content = source.substring(with: match.range(at: 1))
-            mutable.replaceCharacters(in: match.range, with: token)
-            spans.append(ProtectedSpan(token: token, content: content))
+        for (index, match) in matches.enumerated() {
+            var range = match.range
+            guard range.location >= previousEnd,
+                  let value = replacement(source, match, &range),
+                  range.length > 0 else { continue }
+            let token = "\u{E000}\(nonce)X\(index)\u{E001}"
+            spans.append(ProtectedSpan(token: token, replacement: value))
+            ranges.append(range)
+            previousEnd = range.upperBound
+        }
+        for (range, span) in zip(ranges.reversed(), spans.reversed()) {
+            mutable.replaceCharacters(in: range, with: span.token)
         }
 
         return (mutable as String, spans)
     }
 
-    private func restoreCodeSpans(
+    private func restoreSpans(
         _ spans: [ProtectedSpan],
         in attributedString: NSMutableAttributedString,
         codeFont: NSFont
@@ -335,35 +376,37 @@ final class InlineProcessor {
         for span in spans {
             let range = (attributedString.string as NSString).range(of: span.token)
             guard range.location != NSNotFound else { continue }
-            attributedString.replaceCharacters(
-                in: range,
-                with: NSAttributedString(
-                    string: span.content,
-                    attributes: [
-                        .font: codeFont,
-                        .backgroundColor: NSColor.controlBackgroundColor
-                    ]
-                )
-            )
+            switch span.replacement {
+            case .literal(let content):
+                attributedString.replaceCharacters(in: range, with: content)
+            case .code(let content):
+                let attributes = attributedString.attributes(at: range.location, effectiveRange: nil)
+                    .merging([.font: codeFont, .backgroundColor: NSColor.controlBackgroundColor]) { _, code in code }
+                attributedString.replaceCharacters(in: range, with: NSAttributedString(string: content, attributes: attributes))
+            case .link(let label, let destination):
+                attributedString.replaceCharacters(in: range, with: label)
+                let labelRange = NSRange(location: range.location, length: label.utf16.count)
+                attributedString.addAttributes(linkAttributes(for: destination), range: labelRange)
+            case .rendered(let content):
+                attributedString.replaceCharacters(in: range, with: content)
+            }
         }
     }
 
-    private func restoreLiteralSpans(
-        _ spans: [ProtectedSpan],
-        in attributedString: NSMutableAttributedString,
-        fallbackFont: NSFont
-    ) {
+    private func restoreDestination(_ destination: String, literals spans: [ProtectedSpan]) -> String {
+        guard destination.contains("\u{E000}") else { return destination }
+        var result = destination
         for span in spans {
-            let range = (attributedString.string as NSString).range(of: span.token)
-            guard range.location != NSNotFound else { continue }
-            let attributes = range.location < attributedString.length
-                ? attributedString.attributes(at: range.location, effectiveRange: nil)
-                : [.font: fallbackFont]
-            attributedString.replaceCharacters(
-                in: range,
-                with: NSAttributedString(string: span.content, attributes: attributes)
-            )
+            switch span.replacement {
+            case .literal(let content):
+                result = result.replacingOccurrences(of: span.token, with: content)
+            case .code(let content):
+                result = result.replacingOccurrences(of: span.token, with: "`\(content)`")
+            case .link, .rendered:
+                break
+            }
         }
+        return result
     }
 }
 

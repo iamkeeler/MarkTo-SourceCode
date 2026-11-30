@@ -6,6 +6,7 @@ enum MarkdownFileConversionError: Error, LocalizedError {
     case unreadableFile(URL)
     case conversionFailed(MarkdownConversionError)
     case rtfSerializationFailed
+    case destinationExists(URL)
     case writeFailed(URL, Error)
 
     var errorDescription: String? {
@@ -18,38 +19,91 @@ enum MarkdownFileConversionError: Error, LocalizedError {
             return error.localizedDescription
         case .rtfSerializationFailed:
             return "Could not generate RTF data"
-        case .writeFailed(let url, _):
-            return "Could not write \(url.lastPathComponent)"
+        case .destinationExists(let url):
+            return "\(url.lastPathComponent) already exists. Choose a different name to export."
+        case .writeFailed(let url, let error):
+            return "Could not save \(url.lastPathComponent). \(error.localizedDescription)"
+        }
+    }
+
+    var requiresDestination: Bool {
+        guard case .writeFailed(_, let error) = self else { return false }
+        return (error as NSError).matchesFileError(
+            cocoaCodes: [.fileWriteNoPermission, .fileWriteVolumeReadOnly],
+            posixCodes: [.EACCES, .EPERM, .EROFS]
+        )
+    }
+}
+
+struct MarkdownFileConversionResult: Sendable {
+    let sourceURL: URL
+    let outputURL: URL
+}
+
+struct PreparedMarkdownFileExport: Sendable {
+    let sourceURL: URL
+    fileprivate let rtfData: Data
+
+    var suggestedDestination: URL {
+        sourceURL.deletingPathExtension().appendingPathExtension("rtf")
+    }
+
+    func writeBesideSource() -> Result<MarkdownFileConversionResult, MarkdownFileConversionError> {
+        let hasSecurityScope = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityScope {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let directory = sourceURL.deletingLastPathComponent()
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        var destination = suggestedDestination
+        var suffix = 2
+
+        while true {
+            let result = write(to: destination)
+            guard case .failure(.destinationExists) = result else { return result }
+
+            destination = directory.appendingPathComponent("\(baseName) \(suffix)").appendingPathExtension("rtf")
+            suffix += 1
+        }
+    }
+
+    func write(to destination: URL) -> Result<MarkdownFileConversionResult, MarkdownFileConversionError> {
+        let hasSecurityScope = destination.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityScope {
+                destination.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        do {
+            try rtfData.write(to: destination, options: .withoutOverwriting)
+            return .success(MarkdownFileConversionResult(sourceURL: sourceURL, outputURL: destination))
+        } catch {
+            if (error as NSError).matchesFileError(cocoaCodes: [.fileWriteFileExists], posixCodes: [.EEXIST]) {
+                return .failure(.destinationExists(destination))
+            }
+            return .failure(.writeFailed(destination, error))
         }
     }
 }
 
-struct MarkdownFileConversionResult: @unchecked Sendable {
-    let sourceURL: URL
-    let outputURL: URL
-    let markdown: String
-}
-
-/// Converts a Markdown document to a sibling RTF file without overwriting an existing export.
+/// Converts a Markdown document once so it can be written to an allowed destination.
 final class MarkdownFileConverter: @unchecked Sendable {
     private static let supportedExtensions: Set<String> = ["md", "markdown"]
-
     private let converter: MarkdownConverter
-    private let fileManager: FileManager
 
-    init(
-        formatting: FormattingSnapshot = .defaults,
-        fileManager: FileManager = .default
-    ) {
+    init(formatting: FormattingSnapshot = .defaults) {
         converter = MarkdownConverter(formatting: formatting)
-        self.fileManager = fileManager
     }
 
     static func supports(_ url: URL) -> Bool {
-        supportedExtensions.contains(url.pathExtension.lowercased())
+        url.isFileURL && supportedExtensions.contains(url.pathExtension.lowercased())
     }
 
-    func convertFile(at sourceURL: URL) -> Result<MarkdownFileConversionResult, MarkdownFileConversionError> {
+    func prepareFile(at sourceURL: URL) -> Result<PreparedMarkdownFileExport, MarkdownFileConversionError> {
         guard Self.supports(sourceURL) else {
             return .failure(.unsupportedFile(sourceURL))
         }
@@ -65,49 +119,40 @@ final class MarkdownFileConverter: @unchecked Sendable {
             return .failure(.unreadableFile(sourceURL))
         }
 
-        let attributedString: NSAttributedString
         switch converter.convertToRTF(markdown) {
-        case .success(let value):
-            attributedString = value
+        case .success(let attributedString):
+            guard let rtfData = try? attributedString.serializedRTF() else {
+                return .failure(.rtfSerializationFailed)
+            }
+            return .success(PreparedMarkdownFileExport(sourceURL: sourceURL, rtfData: rtfData))
         case .failure(let error):
             return .failure(.conversionFailed(error))
         }
-
-        guard let rtfData = try? attributedString.data(
-            from: NSRange(location: 0, length: attributedString.length),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
-        ) else {
-            return .failure(.rtfSerializationFailed)
-        }
-
-        let outputURL = nextAvailableOutputURL(for: sourceURL)
-        do {
-            try rtfData.write(to: outputURL, options: .withoutOverwriting)
-            return .success(
-                MarkdownFileConversionResult(
-                    sourceURL: sourceURL,
-                    outputURL: outputURL,
-                    markdown: markdown
-                )
-            )
-        } catch {
-            return .failure(.writeFailed(outputURL, error))
-        }
     }
 
-    private func nextAvailableOutputURL(for sourceURL: URL) -> URL {
-        let directoryURL = sourceURL.deletingLastPathComponent()
-        let baseName = sourceURL.deletingPathExtension().lastPathComponent
-        var candidate = directoryURL.appendingPathComponent(baseName).appendingPathExtension("rtf")
-        var suffix = 2
+    func convertFile(at sourceURL: URL) -> Result<MarkdownFileConversionResult, MarkdownFileConversionError> {
+        prepareFile(at: sourceURL).flatMap { $0.writeBesideSource() }
+    }
+}
 
-        while fileManager.fileExists(atPath: candidate.path) {
-            candidate = directoryURL
-                .appendingPathComponent("\(baseName) \(suffix)")
-                .appendingPathExtension("rtf")
-            suffix += 1
+extension NSAttributedString {
+    func serializedRTF() throws -> Data {
+        try data(
+            from: NSRange(location: 0, length: length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+    }
+}
+
+private extension NSError {
+    func matchesFileError(cocoaCodes: Set<CocoaError.Code>, posixCodes: Set<POSIXErrorCode>) -> Bool {
+        if domain == NSCocoaErrorDomain && cocoaCodes.contains(CocoaError.Code(rawValue: code)) {
+            return true
         }
-
-        return candidate
+        if domain == NSPOSIXErrorDomain, let posixCode = POSIXErrorCode(rawValue: Int32(clamping: code)) {
+            return posixCodes.contains(posixCode)
+        }
+        let underlyingError = userInfo[NSUnderlyingErrorKey] as? NSError
+        return underlyingError?.matchesFileError(cocoaCodes: cocoaCodes, posixCodes: posixCodes) ?? false
     }
 }

@@ -1,7 +1,6 @@
 import Foundation
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 // Custom window class that can become key and main
 class PopoverWindow: NSWindow {
@@ -16,6 +15,7 @@ class PopoverWindow: NSWindow {
 
 @MainActor
 class MenuBarManager: ObservableObject {
+    private let popoverViewModel = MainViewModel()
     private var statusItem: NSStatusItem?
     private var popoverWindow: NSWindow?
     private var settingsWindow: NSWindow?
@@ -116,6 +116,7 @@ class MenuBarManager: ObservableObject {
 
         // Create the content view for dropdown
         let contentView = ContentView(
+            viewModel: popoverViewModel,
             isMenuBar: true,
             onOpenSettings: { [weak self] in
                 self?.closeDropdownWindow()
@@ -198,40 +199,9 @@ class MenuBarManager: ObservableObject {
     }
 
     @objc private func chooseMarkdownFiles() {
-        let panel = NSOpenPanel()
-        panel.title = "Convert Markdown Files"
-        panel.prompt = "Convert"
-        panel.allowedContentTypes = [
-            UTType(filenameExtension: "md"),
-            UTType(filenameExtension: "markdown")
-        ].compactMap { $0 }
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-
-        guard panel.runModal() == .OK else { return }
-        convertMarkdownDocuments(at: panel.urls)
+        MarkdownFileExportCoordinator.shared.chooseMarkdownFiles()
     }
 
-    private func convertMarkdownDocuments(at urls: [URL]) {
-        let converter = MarkdownFileConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
-
-        Task { @MainActor in
-            for url in urls where MarkdownFileConverter.supports(url) {
-                let result = await Task.detached(priority: .userInitiated) {
-                    converter.convertFile(at: url)
-                }.value
-
-                NotificationCenter.default.post(
-                    name: .markdownFileConversionCompleted,
-                    object: nil,
-                    userInfo: ["result": result]
-                )
-            }
-        }
-    }
-    
     @objc private func showSettings() {
         if settingsWindow == nil {
             let settingsView = SettingsView()

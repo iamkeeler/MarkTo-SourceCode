@@ -1,10 +1,6 @@
 import SwiftUI
 import AppKit
 
-extension Notification.Name {
-    static let markdownFileConversionCompleted = Notification.Name("markdownFileConversionCompleted")
-}
-
 @main
 struct MarkToApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -36,10 +32,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppPreferences.shared.applyDockIconVisibility()
         AppPreferences.shared.refreshLoginItemStatus()
 
-        // If hide on startup is enabled, hide non-popover windows on launch
+        // Leave export panels and alerts visible when launching from Finder.
         if AppPreferences.shared.hideOnStartup {
             DispatchQueue.main.async {
-                for window in NSApplication.shared.windows where !(window is PopoverWindow) {
+                for window in NSApplication.shared.windows
+                    where window.title == "MarkTo" && !(window is PopoverWindow) {
                     window.orderOut(nil)
                 }
             }
@@ -63,33 +60,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        convertMarkdownDocuments(at: urls)
-    }
-
-    func application(_ application: NSApplication, openFiles filenames: [String]) {
-        convertMarkdownDocuments(at: filenames.map(URL.init(fileURLWithPath:)))
-    }
-
-    private func convertMarkdownDocuments(at urls: [URL]) {
-        let markdownURLs = urls.filter(MarkdownFileConverter.supports)
-        guard !markdownURLs.isEmpty else { return }
-
-        let converter = MarkdownFileConverter(
-            formatting: FormattingPreferences.shared.snapshot()
-        )
-
-        Task { @MainActor in
-            for url in markdownURLs {
-                let result = await Task.detached(priority: .userInitiated) {
-                    converter.convertFile(at: url)
-                }.value
-
-                NotificationCenter.default.post(
-                    name: .markdownFileConversionCompleted,
-                    object: nil,
-                    userInfo: ["result": result]
-                )
-            }
-        }
+        MarkdownFileExportCoordinator.shared.exportFiles(at: urls)
     }
 }
