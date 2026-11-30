@@ -1,10 +1,21 @@
 import Foundation
 import AppKit
-import SwiftUI
+import Combine
 
 private struct ConversionOutcome: @unchecked Sendable {
     let result: Result<NSAttributedString, MarkdownConversionError>
     let processingTime: TimeInterval
+}
+
+struct EditorStatus: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case success
+        case information
+        case failure
+    }
+
+    let message: String
+    let kind: Kind
 }
 
 @MainActor
@@ -17,8 +28,7 @@ final class MainViewModel: ObservableObject {
         }
     }
     @Published var isConverting: Bool = false
-    @Published var statusMessage: String = ""
-    @Published var isSuccess: Bool = false
+    @Published private(set) var status: EditorStatus?
 
     private var conversionTask: Task<Void, Never>?
     private var statusClearTask: Task<Void, Never>?
@@ -27,7 +37,7 @@ final class MainViewModel: ObservableObject {
 
     func convertToRTF() {
         guard !markdownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showStatus("Please enter some markdown text", isSuccess: false)
+            showStatus(EditorStatus(message: "Please enter some markdown text", kind: .failure))
             return
         }
 
@@ -70,13 +80,13 @@ final class MainViewModel: ObservableObject {
         switch result {
         case .success(let attributedString):
             guard copyToClipboard(attributedString) else {
-                showStatus("Could not write RTF to the clipboard", isSuccess: false)
+                showStatus(EditorStatus(message: "Could not write RTF to the clipboard", kind: .failure))
                 return
             }
             let timeText = String(format: "%.0f", processingTime * 1000)
-            showStatus("RTF copied to clipboard! (\(timeText)ms)", isSuccess: true)
+            showStatus(EditorStatus(message: "RTF copied to clipboard! (\(timeText)ms)", kind: .success))
         case .failure(let error):
-            showStatus("Error: \(error.localizedDescription)", isSuccess: false)
+            showStatus(EditorStatus(message: "Error: \(error.localizedDescription)", kind: .failure))
         }
     }
 
@@ -93,13 +103,9 @@ final class MainViewModel: ObservableObject {
         return wroteRTF && wrotePlainText
     }
 
-    func showStatus(_ message: String, isSuccess: Bool) {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            self.statusMessage = message
-            self.isSuccess = isSuccess
-        }
+    func showStatus(_ status: EditorStatus) {
+        self.status = status
 
-        // Clear status after delay
         statusClearTask?.cancel()
         statusClearTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
@@ -109,8 +115,8 @@ final class MainViewModel: ObservableObject {
     }
 
     private func clearStatus() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            statusMessage = ""
+        if status != nil {
+            status = nil
         }
         statusClearTask?.cancel()
         statusClearTask = nil

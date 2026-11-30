@@ -21,17 +21,17 @@ final class UIViewModelTests: XCTestCase {
 
         XCTAssertEqual(vm.markdownText, "", "Initial markdown text should be empty")
         XCTAssertFalse(vm.isConverting, "isConverting should be false initially")
-        XCTAssertEqual(vm.statusMessage, "", "Status message should be empty initially")
-        XCTAssertFalse(vm.isSuccess, "isSuccess should be false initially")
+        XCTAssertNil(vm.status, "Status should be absent initially")
     }
 
     func testMainViewModelClearText() {
         let vm = MainViewModel()
         vm.markdownText = "# Test Heading"
+        vm.showStatus(EditorStatus(message: "Created Test.rtf", kind: .success))
         vm.clearText()
 
         XCTAssertEqual(vm.markdownText, "", "clearText should empty the markdown text")
-        XCTAssertEqual(vm.statusMessage, "", "clearText should clear status message")
+        XCTAssertNil(vm.status, "clearText should clear status")
     }
 
     func testMainViewModelEmptyConversionGuard() {
@@ -40,8 +40,7 @@ final class UIViewModelTests: XCTestCase {
         vm.convertToRTF()
 
         XCTAssertFalse(vm.isConverting, "isConverting should remain false for empty text")
-        XCTAssertEqual(vm.statusMessage, "Please enter some markdown text", "Should warn about empty text")
-        XCTAssertFalse(vm.isSuccess, "isSuccess should be false for empty input error")
+        XCTAssertEqual(vm.status, EditorStatus(message: "Please enter some markdown text", kind: .failure))
     }
 
     func testMarkdownFileExportPreservesEditorDraft() async throws {
@@ -60,8 +59,8 @@ final class UIViewModelTests: XCTestCase {
             return nil
         }
         let completed = XCTestExpectation(description: "Editor received file export status")
-        coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
-            viewModel.showStatus(message, isSuccess: isSuccess)
+        coordinator.exportFiles(at: [sourceURL]) { status in
+            viewModel.showStatus(status)
             completed.fulfill()
             return true
         }
@@ -69,8 +68,7 @@ final class UIViewModelTests: XCTestCase {
         let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
         XCTAssertEqual(result, .completed)
         XCTAssertEqual(viewModel.markdownText, "# Draft in progress")
-        XCTAssertEqual(viewModel.statusMessage, "Created Release Notes.rtf")
-        XCTAssertTrue(viewModel.isSuccess)
+        XCTAssertEqual(viewModel.status, EditorStatus(message: "Created Release Notes.rtf", kind: .success))
     }
 
     // MARK: - FormattingViewModel UI State & Action Tests

@@ -82,12 +82,12 @@ struct TestRunner {
 
             mainVM.markdownText = "   "
             mainVM.convertToRTF()
-            assert(mainVM.statusMessage == "Please enter some markdown text", "MainViewModel warns on empty text conversion")
+            assert(mainVM.status == EditorStatus(message: "Please enter some markdown text", kind: .failure), "MainViewModel warns on empty text conversion")
 
             mainVM.markdownText = "# Hello World"
             mainVM.clearText()
             assert(mainVM.markdownText.isEmpty, "MainViewModel clearText empties text")
-            assert(mainVM.statusMessage.isEmpty, "MainViewModel clearText clears status message")
+            assert(mainVM.status == nil, "MainViewModel clearText clears status message")
 
             // FormattingViewModel tests
             let formattingSuiteName = "com.attachdesign.markto.formatting-tests"

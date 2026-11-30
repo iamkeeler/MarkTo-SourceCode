@@ -153,9 +153,8 @@ final class EndToEndPasteConversionTests: XCTestCase {
             }
             let completed = XCTestExpectation(description: "Exported to the chosen destination")
 
-            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
-                XCTAssertTrue(isSuccess)
-                XCTAssertEqual(message, "Created Export.rtf")
+            coordinator.exportFiles(at: [sourceURL]) { status in
+                XCTAssertEqual(status, EditorStatus(message: "Created Export.rtf", kind: .success))
                 completed.fulfill()
                 return true
             }
@@ -181,9 +180,8 @@ final class EndToEndPasteConversionTests: XCTestCase {
             }
             let completed = XCTestExpectation(description: "Canceled export was reported")
 
-            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
-                XCTAssertFalse(isSuccess)
-                XCTAssertEqual(message, "Export canceled")
+            coordinator.exportFiles(at: [sourceURL]) { status in
+                XCTAssertEqual(status, EditorStatus(message: "Export canceled", kind: .information))
                 completed.fulfill()
                 return true
             }
@@ -193,6 +191,20 @@ final class EndToEndPasteConversionTests: XCTestCase {
             XCTAssertFalse(FileManager.default.fileExists(atPath: sourceURL.deletingPathExtension().appendingPathExtension("rtf").path))
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
         }
+    }
+
+    func testUnreadableFileDropReportsFailure() async {
+        let coordinator = MarkdownFileExportCoordinator()
+        let completed = XCTestExpectation(description: "Unreadable drop was reported")
+
+        coordinator.reportUnreadableDrop { status in
+            XCTAssertEqual(status, EditorStatus(message: "Could not read the dropped file", kind: .failure))
+            completed.fulfill()
+            return true
+        }
+
+        let result = await XCTWaiter.fulfillment(of: [completed], timeout: 5)
+        XCTAssertEqual(result, .completed)
     }
 
     func testMarkdownFileExportRetriesAnExistingChosenDestination() async throws {
@@ -209,9 +221,8 @@ final class EndToEndPasteConversionTests: XCTestCase {
             }
             let completed = XCTestExpectation(description: "Exported after choosing a different name")
 
-            coordinator.exportFiles(at: [sourceURL]) { message, isSuccess in
-                XCTAssertTrue(isSuccess)
-                XCTAssertEqual(message, "Created Export 2.rtf")
+            coordinator.exportFiles(at: [sourceURL]) { status in
+                XCTAssertEqual(status, EditorStatus(message: "Created Export 2.rtf", kind: .success))
                 completed.fulfill()
                 return true
             }

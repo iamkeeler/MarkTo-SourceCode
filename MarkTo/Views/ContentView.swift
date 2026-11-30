@@ -1,9 +1,12 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
 struct ContentView: View {
     @StateObject private var viewModel: MainViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowProbe = NSView()
     @AppStorage("fontSize") private var fontSize: Double = 14
     @AppStorage("showCharacterCount") private var showCharacterCount: Bool = true
     var isMenuBar: Bool
@@ -30,15 +33,21 @@ struct ContentView: View {
             editorSection
             convertButton
 
-            if !viewModel.statusMessage.isEmpty {
-                statusBanner
+            if let status = viewModel.status {
+                statusBanner(status)
             }
         }
         .padding(.horizontal, 24)
         .padding(.top, isMenuBar ? 32 : 24)
-        .padding(.bottom, viewModel.statusMessage.isEmpty ? 24 : 32)
+        .padding(.bottom, viewModel.status == nil ? 24 : 32)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: viewModel.status)
         .navigationTitle("MarkTo")
         .background { containerBackground }
+        .background {
+            EditorWindowProbe(view: windowProbe)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .mask { containerMask }
         .onDrop(of: [UTType.fileURL], isTargeted: $isFileDropTargeted, perform: handleFileDrop(providers:))
         .overlay { fileDropOverlay }
@@ -146,8 +155,11 @@ struct ContentView: View {
         }
         .disabled(viewModel.markdownText.isEmpty || viewModel.isConverting)
         .buttonStyle(.plain)
-        .scaleEffect(viewModel.isConverting ? 0.98 : 1.0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isConverting)
+        .scaleEffect(viewModel.isConverting && !reduceMotion ? 0.98 : 1)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8),
+            value: viewModel.isConverting
+        )
         .accessibilityLabel(
             viewModel.isConverting
                 ? "Converting markdown to RTF"
@@ -160,15 +172,21 @@ struct ContentView: View {
         viewModel.markdownText.isEmpty ? Color.secondary.opacity(0.35) : .accentColor
     }
 
-    private var statusBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: viewModel.isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(viewModel.isSuccess ? .green : .orange)
+    private func statusBanner(_ status: EditorStatus) -> some View {
+        let appearance: (symbol: String, color: Color) = switch status.kind {
+        case .success: ("checkmark.circle.fill", .green)
+        case .information: ("info.circle.fill", .secondary)
+        case .failure: ("exclamationmark.triangle.fill", .orange)
+        }
+
+        return HStack(spacing: 8) {
+            Image(systemName: appearance.symbol)
+                .foregroundStyle(appearance.color)
                 .font(.system(size: 16, weight: .medium))
 
-            Text(viewModel.statusMessage)
+            Text(status.message)
                 .font(.subheadline)
-                .foregroundStyle(viewModel.isSuccess ? .green : .orange)
+                .foregroundStyle(.primary)
 
             Spacer()
         }
@@ -177,16 +195,14 @@ struct ContentView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(
-                    viewModel.isSuccess ? Color.green.opacity(0.3) : Color.orange.opacity(0.3),
-                    lineWidth: 1
-                )
+                .strokeBorder(appearance.color.opacity(0.3), lineWidth: 1)
         }
-        .transition(.asymmetric(
+        .transition(reduceMotion ? .identity : .asymmetric(
             insertion: .scale(scale: 0.8).combined(with: .opacity),
             removal: .scale(scale: 0.9).combined(with: .opacity)
         ))
-        .accessibilityLabel("Status: \(viewModel.statusMessage)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Status: \(status.message)")
     }
 
     @ViewBuilder
@@ -219,13 +235,11 @@ struct ContentView: View {
             return false
         }
 
-        let window = NSApp.orderedWindows.first { window in
-            window.isVisible && !window.isMiniaturized &&
-                (isMenuBar ? window is PopoverWindow : window.title == "MarkTo")
-        }
-        let showInline: MarkdownFileExportCoordinator.InlineStatus = { [weak viewModel, weak window] message, isSuccess in
-            guard let viewModel, let window, window.isVisible, !window.isMiniaturized else { return false }
-            viewModel.showStatus(message, isSuccess: isSuccess)
+        let window = windowProbe.window
+        let showInline: MarkdownFileExportCoordinator.InlineStatus = { [weak viewModel, weak windowProbe, weak window] status in
+            guard let viewModel, let window, windowProbe?.window === window,
+                  window.isVisible, !window.isMiniaturized else { return false }
+            viewModel.showStatus(status)
             return true
         }
 
@@ -277,6 +291,16 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 20)
         }
     }
+}
+
+private struct EditorWindowProbe: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context: Context) -> NSView {
+        view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 // MARK: - Popover Anchor Shape

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 final class MarkdownFileExportCoordinator {
     static let shared = MarkdownFileExportCoordinator()
 
-    typealias InlineStatus = @MainActor @Sendable (_ message: String, _ isSuccess: Bool) -> Bool
+    typealias InlineStatus = @MainActor @Sendable (EditorStatus) -> Bool
     typealias DestinationPicker = @MainActor (PreparedMarkdownFileExport, URL?) async -> URL?
 
     private enum Outcome {
@@ -20,27 +20,20 @@ final class MarkdownFileExportCoordinator {
             }
         }
 
-        var isSuccess: Bool {
-            if case .saved = self { return true }
-            return false
-        }
-
-        var isCanceled: Bool {
-            if case .canceled = self { return true }
-            return false
-        }
-
-        var message: String {
+        var status: EditorStatus {
             switch self {
-            case .saved(let url): return "Created \(url.lastPathComponent)"
-            case .canceled: return "Export canceled"
-            case .failed(let message): return message
+            case .saved(let url):
+                return EditorStatus(message: "Created \(url.lastPathComponent)", kind: .success)
+            case .canceled:
+                return EditorStatus(message: "Export canceled", kind: .information)
+            case .failed(let message):
+                return EditorStatus(message: message, kind: .failure)
             }
         }
 
         var detail: String {
             if case .saved(let url) = self { return url.path }
-            return message
+            return status.message
         }
     }
 
@@ -160,16 +153,15 @@ final class MarkdownFileExportCoordinator {
     }
 
     private func present(_ results: [(source: URL?, outcome: Outcome)], showInline: InlineStatus?) {
-        if results.count == 1, let outcome = results.first?.outcome,
-           showInline?(outcome.message, outcome.isSuccess) == true {
-            return
-        }
-
         let alert = NSAlert()
         if results.count == 1, let result = results.first {
-            alert.alertStyle = result.outcome.isSuccess || result.outcome.isCanceled ? .informational : .warning
-            alert.messageText = result.outcome.message
-            alert.informativeText = result.outcome.isSuccess ? result.outcome.detail : result.source?.lastPathComponent ?? ""
+            let status = result.outcome.status
+            guard showInline?(status) != true else { return }
+            alert.alertStyle = status.kind == .failure ? .warning : .informational
+            alert.messageText = status.message
+            alert.informativeText = status.kind == .success
+                ? result.outcome.detail
+                : result.source?.lastPathComponent ?? ""
         } else {
             var saved = 0
             var canceled = 0
